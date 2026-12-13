@@ -58,7 +58,7 @@ const REASONS: Record<string, string> = {
   too_many: 'Забагато квитків в одному замовленні.',
   bad_qty: 'Невірна кількість.',
   capacity: 'Зал заповнений: стільки квитків уже немає.',
-  pending: 'У тебе вже є неоплачене замовлення. Заверши оплату або зачекай 15 хвилин.',
+  pending: 'Попередня оплата ще обробляється банком. Зачекай хвилину й спробуй ще раз.',
 };
 /** Unpaid orders one buyer (email or browser) may hold at once for an event. */
 const MAX_PENDING = 2;
@@ -68,12 +68,39 @@ const MAX_PENDING = 2;
  * check-and-insert, so two buyers can never take the same last seats. The payment invoice is created after
  * the hold; if that fails, the order is marked failed and the hold is released.
  */
+/**
+ * A buyer who comes back from the payment page and orders again should not be stopped by their own
+ * earlier attempt. Their unpaid orders for this event from the same browser are closed first: the
+ * monobank invoice is removed and the seats go back. Only the same browser, not just the same email,
+ * so nobody can cancel someone else's payment by typing their address. An invoice being paid right now
+ * (processing, hold) or one that turns out paid is left alone; the pending limit below still guards that.
+ */
+const replaceUnpaid = async (eventId: number, visitor: string | null): Promise<void> => {
+  if (!visitor) return;
+  const r = await pool.query<{ id: string; invoice_id: string | null; provider: string }>(
+    `SELECT id, invoice_id, provider FROM orders WHERE event_id = $1 AND status = 'pending' AND visitor = $2
+      ORDER BY created_at LIMIT 5`, [eventId, visitor]);
+  for (const o of r.rows) {
+    try {
+      if (o.provider === 'monobank' && o.invoice_id) {
+        const st = await syncInvoice(o.invoice_id);
+        if (st !== 'created') continue; // paid, failed or expired is already settled; processing/hold is being paid
+        await mono.removeInvoice(o.invoice_id);
+      }
+      await closeUnpaid(o.id, 'expired', 'replaced');
+      logEvent('order_replaced', { order: await codeOf(o.id) });
+    } catch (e) { console.error('replaceUnpaid', o.id, (e as Error).message); }
+  }
+};
+
 export const createOrder = async (input: OrderInput): Promise<CreateResult> => {
   let o = input;
   const event = await getEvent(o.eventSlug);
   if (!event || event.status !== 'published') return { ok: false, status: 404, error: 'Подію не знайдено або продаж закрито.' };
   if (event.provider === 'fake' && !config.FAKE_PAYMENTS) return { ok: false, status: 503, error: 'Оплата ще не підключена.' };
   if (event.starts_at.getTime() + 6 * 3600_000 < Date.now()) return { ok: false, status: 410, error: 'Подія вже минула.' };
+
+  await replaceUnpaid(event.id, o.visitor ?? null);
 
   const held = await tx(async (c) => {
     const offer = buildOffer(await loadTypes(c, event.id, true), new Date());

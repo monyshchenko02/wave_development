@@ -87,7 +87,7 @@
   // ── Аналітика ──
   var EV = { page_view: 'Зайшов на сторінку', ticket_select: 'Вибрав квиток', checkout_open: 'Відкрив оформлення', order_created: 'Перейшов до оплати', order_paid: 'Оплатив', payment_failed: 'Не оплатив' };
   var SRC = { instagram: 'Instagram', tiktok: 'TikTok', telegram: 'Telegram', facebook: 'Facebook', google: 'Google', other: 'Інші посилання', referral: 'Інші сайти', direct: 'Напряму' };
-  var REASON = { declined: 'банк відхилив', expired: 'рахунок сплив', not_paid: 'бронь сплила' };
+  var REASON = { declined: 'банк відхилив', expired: 'рахунок сплив', not_paid: 'бронь сплила', replaced: 'оформив нове замовлення' };
   var srcLabel = function (s) { return SRC[s] || s || '—'; };
   var period = '', anChannel = null, anTimer = null, linkNames = {};
   $('#anname').innerHTML += Object.keys(EV).map(function (k) { return '<option value="' + k + '">' + EV[k] + '</option>'; }).join('');
