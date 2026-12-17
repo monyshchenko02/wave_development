@@ -9,6 +9,8 @@ import { normalizeCode, randomCode } from '../domain/promo';
 import { deliver, offerFor, refund } from '../services/orders';
 import { funnel, latestEvents } from '../services/analytics';
 import { SERVER_EVENTS, SITE_EVENTS } from '../domain/attribution';
+import { broadcastRecipients, htmlToText, invalidAddresses } from '../domain/broadcast';
+import { sendMail } from '../lib/mail';
 
 const router = Router();
 const wrap = (fn: (req: StaffRequest, res: Response) => Promise<unknown>) => (req: StaffRequest, res: Response, next: NextFunction) => { fn(req, res).catch(next); };
@@ -339,6 +341,57 @@ admin.get('/api/admin/events/:id/orders.csv', wrap(async (req, res) => {
     'browser', 'device', 'card_mask', 'card_system', 'pay_method', 'card_bank', 'card_country', 'approval_code', 'rrn', 'tran_id', 'fail_reason'];
   res.type('text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="orders.csv"')
     .send('﻿' + [cols.join(','), ...r.rows.map((row) => cols.map((c) => csvCell(row[c])).join(','))].join('\n'));
+}));
+
+// ── Announcement to buyers (new venue, changed time) ───────────────────────────
+// Same sender as the tickets email (MAIL_FROM through Resend). The organiser sets the list; a test goes to one address;
+// the real send needs the count the organiser saw after checking the list, so a changed list is never sent blindly.
+const Addr = z.array(z.string().max(200)).max(2000).default([]);
+const ListBody = z.object({ list: Addr, buyers: z.boolean().default(false), exclude: Addr });
+const LetterBody = z.object({ subject: z.string().trim().min(1).max(150), html: z.string().min(20).max(150_000) });
+const paidEmails = async (eventId: number) =>
+  (await pool.query<{ email: string }>("SELECT DISTINCT lower(email) AS email FROM orders WHERE event_id = $1 AND status = 'paid' AND email IS NOT NULL", [eventId])).rows.map((r) => r.email);
+const recipientsFor = async (eventId: number, b: z.infer<typeof ListBody>) => {
+  const buyers = b.buyers ? await paidEmails(eventId) : [];
+  return { to: broadcastRecipients(buyers, b.list, b.exclude), buyers: buyers.length, invalid: invalidAddresses(b.list) };
+};
+let broadcasting = false; // one send at a time, so a double click cannot send twice
+
+admin.post('/api/admin/events/:id/broadcast/preview', wrap(async (req, res) => {
+  const p = ListBody.safeParse(req.body);
+  if (!p.success) return bad(res, 'Перевір перелік адрес');
+  const r = await recipientsFor(Number(req.params.id), p.data);
+  res.json({ count: r.to.length, ...r });
+}));
+admin.post('/api/admin/events/:id/broadcast/test', wrap(async (req, res) => {
+  const p = LetterBody.extend({ to: z.string().trim().toLowerCase().pipe(z.string().email()) }).safeParse(req.body);
+  if (!p.success) return bad(res, 'Потрібні тема, лист і правильна адреса для тесту');
+  const { subject, html, to } = p.data;
+  try {
+    await sendMail({ to, subject: `[Тест] ${subject}`, html, text: htmlToText(html) });
+  } catch (e) { return bad(res, 'Лист не пішов: ' + (e as Error).message.slice(0, 200), 502); }
+  console.log(`[broadcast] test by ${req.staff!.email} to ${to}: ${subject}`);
+  res.json({ ok: true, to });
+}));
+admin.post('/api/admin/events/:id/broadcast/send', wrap(async (req, res) => {
+  const p = ListBody.merge(LetterBody).extend({ count: z.number().int().positive() }).safeParse(req.body);
+  if (!p.success) return bad(res, 'Потрібні тема, лист і перевірений перелік');
+  const { to } = await recipientsFor(Number(req.params.id), p.data);
+  if (!to.length) return bad(res, 'Перелік порожній');
+  if (to.length !== p.data.count) return bad(res, `Перелік змінився: тепер ${to.length} адрес. Перевір його ще раз.`, 409);
+  if (broadcasting) return bad(res, 'Розсилка вже йде, зачекай', 409);
+  broadcasting = true;
+  const failed: { to: string; error: string }[] = [];
+  try {
+    console.log(`[broadcast] send by ${req.staff!.email} to ${to.length}: ${p.data.subject}`);
+    const text = htmlToText(p.data.html);
+    for (const [i, addr] of to.entries()) {
+      if (i && process.env.NODE_ENV !== 'test') await new Promise((r) => setTimeout(r, 600)); // under Resend's 2 requests a second
+      try { await sendMail({ to: addr, subject: p.data.subject, html: p.data.html, text }); } catch (e) { failed.push({ to: addr, error: (e as Error).message.slice(0, 200) }); }
+    }
+  } finally { broadcasting = false; }
+  console.log(`[broadcast] done: ${to.length - failed.length} sent, ${failed.length} failed`);
+  res.json({ sent: to.length - failed.length, failed });
 }));
 
 // ── Staff (owner only) ─────────────────────────────────────────────────────────

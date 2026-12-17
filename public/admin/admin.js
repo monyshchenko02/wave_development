@@ -47,12 +47,13 @@
   function show(t) {
     tab = t;
     document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.t === t); });
-    ['stats', 'analytics', 'orders', 'links', 'promos', 'event', 'team'].forEach(function (x) { $('#t-' + x).hidden = x !== t; });
+    ['stats', 'analytics', 'orders', 'links', 'promos', 'mail', 'event', 'team'].forEach(function (x) { $('#t-' + x).hidden = x !== t; });
     if (t === 'stats' && evId) loadStats();
     if (t === 'analytics' && evId) loadAnalytics();
     if (t === 'orders') loadOrders();
     if (t === 'links') loadLinks();
     if (t === 'promos') loadPromos();
+    if (t === 'mail') drawMailPreview();
     if (t === 'event' && evId) loadEvent();
     if (t === 'team') loadUsers();
   }
@@ -331,6 +332,68 @@
       .then(function (j) { msg('#pmsg', 'Готово: промокод ' + j.code, true); $('#pcode').value = ''; $('#pvalue').value = ''; $('#pnote').value = ''; $('#pmax').value = ''; $('#puntil').value = ''; loadPromos(); })
       .catch(function (er) { msg('#pmsg', er.message); });
   });
+
+  // ── Розсилка ──
+  var mailChecked = null; // the list as it was checked: only that exact list can be sent
+  var splitList = function (s) { return String(s || '').split(/[\s,;]+/).filter(Boolean); };
+  function mailList() { return { list: splitList($('#mlist').value), buyers: $('#mbuyers').checked, exclude: splitList($('#mexcl').value) }; }
+  function mailKey() { return JSON.stringify([evId, mailList()]); }
+  function drawMailPreview() { $('#mprev').srcdoc = $('#mhtml').value.trim() || '<p style="font:14px sans-serif;color:#9DBFC4;padding:20px">Тут буде лист</p>'; }
+  var plural = function (n, one, few, many) { var a = n % 10, b = n % 100; return n + ' ' + (a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many); };
+  function sendLabel() { return 'Надіслати всім (' + mailChecked.count + ')'; }
+  function resetSend() { mailChecked = null; var b = $('#msend'); b.disabled = true; b.textContent = 'Надіслати всім'; delete b.dataset.armed; $('#mto').innerHTML = ''; }
+  $('#mhtml').addEventListener('input', drawMailPreview);
+  ['#mlist', '#mexcl'].forEach(function (id) { $(id).addEventListener('input', resetSend); });
+  $('#mbuyers').addEventListener('change', resetSend);
+  $('#evsel').addEventListener('change', resetSend);
+  $('#mtpl').onclick = function () {
+    fetch('/admin/mail/new-venue-1812.html', { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (h) {
+      $('#mhtml').value = h; if (!$('#mtitle').value.trim()) $('#mtitle').value = 'Локацію вечірки 18.12 перенесено'; drawMailPreview();
+    });
+  };
+  $('#mfile').onchange = function () {
+    var f = this.files[0]; this.value = '';
+    if (f) f.text().then(function (h) { $('#mhtml').value = h; drawMailPreview(); });
+  };
+  function letter() { return { subject: $('#mtitle').value.trim(), html: $('#mhtml').value }; }
+  $('#mtest').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var b = this.querySelector('button'), body = letter();
+    if (!body.subject || !body.html.trim()) { msg('#mtestmsg', 'Спершу тема й лист'); return; }
+    body.to = $('#mtestto').value.trim(); b.disabled = true;
+    api('/api/admin/events/' + evId + '/broadcast/test', { method: 'POST', body: body })
+      .then(function (j) { msg('#mtestmsg', 'Тест надіслано тільки на ' + j.to, true); })
+      .catch(function (er) { msg('#mtestmsg', er.message); })
+      .then(function () { b.disabled = false; });
+  });
+  $('#mcheck').onclick = function () {
+    var key = mailKey();
+    resetSend();
+    api('/api/admin/events/' + evId + '/broadcast/preview', { method: 'POST', body: mailList() }).then(function (j) {
+      $('#mto').innerHTML = '<b>' + plural(j.count, 'адреса', 'адреси', 'адрес') + '</b>' + ($('#mbuyers').checked ? ' <span class="muted">(покупців із сайту: ' + j.buyers + ')</span>' : '') +
+        (j.invalid.length ? '<div class="err">Не схожі на пошту, їх пропустимо: ' + j.invalid.map(esc).join(', ') + '</div>' : '') +
+        '<div class="list mono small muted">' + j.to.map(esc).join('<br>') + '</div>';
+      if (!j.count) return;
+      mailChecked = { count: j.count, key: key };
+      $('#msend').disabled = false; $('#msend').textContent = sendLabel();
+    }).catch(function (er) { $('#mto').innerHTML = '<span class="err">' + esc(er.message) + '</span>'; });
+  };
+  $('#msend').onclick = function () {
+    var b = this, body = letter();
+    if (!mailChecked || mailChecked.key !== mailKey()) { resetSend(); msg('#msendmsg', 'Перелік змінився — натисни «Перевірити перелік» ще раз'); return; }
+    if (!body.subject || !body.html.trim()) { msg('#msendmsg', 'Спершу тема й лист'); return; }
+    if (!b.dataset.armed) {
+      b.dataset.armed = '1'; b.textContent = 'Точно надіслати ' + plural(mailChecked.count, 'лист', 'листи', 'листів') + '? Натисни ще раз';
+      setTimeout(function () { if (b.dataset.armed && mailChecked) { delete b.dataset.armed; b.textContent = sendLabel(); } }, 8000);
+      return;
+    }
+    delete b.dataset.armed; b.disabled = true; b.textContent = 'Надсилаю…'; msg('#msendmsg', 'Не закривай сторінку, поки не з’явиться результат', true);
+    var l = mailList(); body.list = l.list; body.buyers = l.buyers; body.exclude = l.exclude; body.count = mailChecked.count;
+    api('/api/admin/events/' + evId + '/broadcast/send', { method: 'POST', body: body }).then(function (j) {
+      mailChecked = null; b.textContent = 'Надіслано';
+      msg('#msendmsg', 'Надіслано: ' + j.sent + (j.failed.length ? '. Не пішли (' + j.failed.length + '): ' + j.failed.map(function (f) { return f.to; }).join(', ') : ''), !j.failed.length);
+    }).catch(function (er) { msg('#msendmsg', er.message); if (mailChecked) { b.disabled = false; b.textContent = sendLabel(); } });
+  };
 
   // ── Подія ──
   // "50.461, 30.482" (as copied from Google Maps) → [lat, lon]; empty or invalid → no point.

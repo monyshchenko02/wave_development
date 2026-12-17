@@ -23,7 +23,7 @@
     <b class="disp glow" style="font-size:22px">wave</b>
     <select id="evsel" aria-label="Подія"></select>
     <nav id="tabs">
-      <button data-t="stats" class="on">Продажі</button><button data-t="analytics">Аналітика</button><button data-t="orders">Замовлення</button><button data-t="links">Посилання</button><button data-t="promos">Промокоди</button><button data-t="event">Подія</button><button data-t="team">Команда</button>
+      <button data-t="stats" class="on">Продажі</button><button data-t="analytics">Аналітика</button><button data-t="orders">Замовлення</button><button data-t="links">Посилання</button><button data-t="promos">Промокоди</button><button data-t="mail">Розсилка</button><button data-t="event">Подія</button><button data-t="team">Команда</button>
     </nav>
     <span class="muted small" id="me"></span><button class="btn ghost small" id="logout">Вийти</button>
   </header>
@@ -95,6 +95,33 @@
         </form>
         <p id="pmsg" class="small"></p></div>
       <div class="scroll" style="margin-top:16px"><table><thead><tr><th>Код</th><th>Знижка</th><th>Тип</th><th class="n">Використано</th><th class="n">Знижок дано</th><th class="n">Виручка</th><th>Створено</th><th>Стан</th></tr></thead><tbody id="promos"></tbody></table></div>
+    </section>
+
+    <section id="t-mail" hidden>
+      <div class="grid2">
+        <div class="panel"><h3>Лист</h3>
+          <p class="muted small">Піде з тієї ж адреси, що й листи з квитками. Встав HTML листа, завантаж файл .html або візьми готовий шаблон.</p>
+          <label>Тема<input id="mtitle" maxlength="150" placeholder="Напр. Локацію вечірки 18.12 перенесено"></label>
+          <div class="row"><button type="button" class="btn ghost small" id="mtpl">Шаблон: нова локація 18.12</button><label class="btn ghost small">Завантажити .html<input id="mfile" type="file" accept=".html,.htm,text/html" hidden></label></div>
+          <label>HTML листа<textarea id="mhtml" style="min-height:140px" spellcheck="false"></textarea></label>
+          <span class="muted small">Як виглядає</span>
+          <iframe id="mprev" title="Як виглядає лист" sandbox="allow-same-origin"></iframe>
+        </div>
+        <div class="side">
+          <div class="panel"><h3>1. Тест</h3><p class="muted small">Лист піде тільки на одну цю адресу, з темою «[Тест] …».</p>
+            <form id="mtest" class="row"><input id="mtestto" type="email" placeholder="твоя пошта" required><button class="btn small">Надіслати тест</button></form>
+            <p id="mtestmsg" class="small"></p></div>
+          <div class="panel"><h3>2. Кому</h3><p class="muted small">Адреси через кому або кожна з нового рядка. Повтори відкинуться самі, зіпсовані адреси покажемо.</p>
+            <textarea id="mlist" style="min-height:140px" spellcheck="false" placeholder="a@gmail.com, b@ukr.net"></textarea>
+            <label class="check"><input id="mbuyers" type="checkbox"> <span>Додати всіх, хто оплатив цю подію на сайті</span></label>
+            <label>Не слати на<textarea id="mexcl" style="min-height:60px" spellcheck="false" placeholder="напр. наші тестові адреси"></textarea></label>
+            <p><button type="button" class="btn ghost small" id="mcheck">Перевірити перелік</button></p>
+            <div id="mto" class="small"></div></div>
+          <div class="panel"><h3>3. Розсилка</h3><p class="muted small">Спершу перевір перелік. Кожен отримає окремий лист. Кнопку треба натиснути двічі: вдруге — щоб підтвердити.</p>
+            <button type="button" class="btn" id="msend" disabled>Надіслати всім</button>
+            <p id="msendmsg" class="small"></p></div>
+        </div>
+      </div>
     </section>
 
     <section id="t-event" hidden>
