@@ -78,10 +78,10 @@
   }
   // One QR for several people: each tap lets in one more, so friends who came together need no second scan.
   function more(code, left) { var b = $('#more'); b.hidden = !(left > 0); b.dataset.code = code || ''; b.textContent = 'Пустити ще одного (лишилось ' + left + ')'; }
-  $('#more').onclick = function () { var c = this.dataset.code; this.hidden = true; check(c, true); };
+  $('#more').onclick = function () { var c = this.dataset.code; this.hidden = true; check(c, true, 'more'); };
 
   var scanNo = 0;
-  function check(raw, again) {
+  function check(raw, again, via) {
     var code = parse(raw);
     if (!code) { scanNo++; more('', 0); result('bad', 'Це не квиток Wave'); return; }
     // While the same QR stays in the frame it is one scan: otherwise "ok" turns into "already" and a ticket for three loses passes.
@@ -92,7 +92,7 @@
     result('wait', 'Перевіряю…');
     var mine = ++scanNo, pass = DEVICE + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
     var show = function (kind, text, left) { if (mine !== scanNo) return; result(kind, text); more(code, left || 0); };
-    api('/api/scan/checkin', { eventId: eventId, code: code, device: DEVICE, pass: pass }, 4000).then(function (r) {
+    api('/api/scan/checkin', { eventId: eventId, code: code, device: DEVICE, pass: pass, via: via || 'camera' }, 4000).then(function (r) {
       online(true);
       if (r.result === 'ok') { var c = cache[code]; if (c) { if (c.people) c.used = c.people - (r.left || 0); else c.in = true; } save(); show('ok', 'Можна заходити · ' + r.type + (r.group ? ' · ' + r.group : ''), r.left); }
       else if (r.result === 'not_found' && /^WFPT/.test(code)) show('bad', 'Цього квитка WayForPay немає в списку. Перевір у кабінеті WayForPay');
@@ -110,7 +110,7 @@
       show('ok', 'Можна заходити · ' + t.type + (t.people > 1 ? ' · ' + t.used + ' з ' + t.people : '') + ' · без інтернету', t.people ? t.people - t.used : 0);
     });
   }
-  $('#manual').addEventListener('submit', function (e) { e.preventDefault(); check($('#code').value, true); $('#code').value = ''; });
+  $('#manual').addEventListener('submit', function (e) { e.preventDefault(); check($('#code').value, true, 'manual'); $('#code').value = ''; });
 
   // Camera + jsQR (works in Safari on iPhone too, unlike BarcodeDetector).
   var video = $('#video'), canvas = $('#canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../db';
 import { requireRole, type StaffRequest } from '../lib/auth';
 import { parseWfpCode } from '../domain/external';
+import { trackOrder } from '../services/analytics';
 
 /**
  * Door scanner API (role scanner and above). The check-in is one atomic UPDATE: two phones scanning the same
@@ -36,13 +37,15 @@ router.get('/api/scan/events/:id/tickets', wrap(async (req, res) => {
 }));
 
 export type ScanResult = { result: 'ok' | 'already' | 'not_found' | 'void' | 'wrong_event'; type?: string; group?: string; left?: number; at?: string; inside?: number };
+type LogExtra = { orderId?: string | null; type?: string | null; group?: string | null };
+type Log = (r: ScanResult['result'], x?: LogExtra) => Promise<unknown>;
 
 /** Everyone who came in: site tickets plus people on WayForPay tickets. */
 const insideCount = async (eventId: number): Promise<number> => (await pool.query(`SELECT
   (SELECT COUNT(*) FROM tickets WHERE event_id = $1 AND checked_in_at IS NOT NULL)::int + (SELECT COALESCE(SUM(used), 0) FROM external_tickets WHERE event_id = $1)::int AS n`, [eventId])).rows[0].n;
 
 /** WayForPay ticket: one QR may let in several people, one per check-in. The UPDATE is atomic, so it never lets in more. */
-const checkInExternal = async (eventId: number, code: string, device: string, at: Date, log: (r: ScanResult['result']) => Promise<unknown>): Promise<ScanResult> => {
+const checkInExternal = async (eventId: number, code: string, device: string, at: Date, log: Log): Promise<ScanResult> => {
   const state = async () => (await pool.query<{ event_id: number; type: string; people: number; used: number; void: boolean; last_at: Date | null }>(
     'SELECT event_id, type, people, used, void, last_at FROM external_tickets WHERE code = $1 ORDER BY (event_id = $2) DESC LIMIT 1', [code, eventId])).rows[0];
   const type = (t: string) => (t ? t + ' · ' : '') + 'WayForPay';
@@ -51,20 +54,21 @@ const checkInExternal = async (eventId: number, code: string, device: string, at
     `UPDATE external_tickets SET used = used + 1, last_at = $3, last_by = $4 WHERE event_id = $1 AND code = $2 AND NOT void AND used < people RETURNING type, people, used`,
     [eventId, code, at, device.slice(0, 60)])).rows[0];
   if (u) {
-    await log('ok');
+    await log('ok', { type: type(u.type), group: group(u) });
     return { result: 'ok', type: type(u.type), group: group(u), left: u.people - u.used, inside: await insideCount(eventId) };
   }
   const k = await state();
   const result: ScanResult['result'] = !k ? 'not_found' : k.event_id !== eventId ? 'wrong_event' : k.void ? 'void' : 'already';
-  await log(result);
+  await log(result, k ? { type: type(k.type), group: group(k) } : {});
   return { result, at: k?.last_at?.toISOString(), group: k && group(k), inside: await insideCount(eventId) };
 };
 
-export const checkIn = async (eventId: number, raw: string, device: string, userId: number, at?: Date, pass?: string): Promise<ScanResult> => {
+export const checkIn = async (eventId: number, raw: string, device: string, userId: number, at?: Date, pass?: string, via = 'camera'): Promise<ScanResult> => {
   const wfp = parseWfpCode(raw);
   const code = wfp ?? parseCode(raw);
-  const log = (result: ScanResult['result']) => pool.query('INSERT INTO scans (event_id, code, result, device, by_user, at, pass) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-    [eventId, (code ?? raw).slice(0, 64), result, device.slice(0, 60), userId, at ?? new Date(), pass ?? null]);
+  const log: Log = (result, x = {}) => pool.query(`INSERT INTO scans (event_id, code, result, device, by_user, at, pass, via, order_id, ticket_type, grp)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [eventId, (code ?? raw.trim()).slice(0, 120), result, device.slice(0, 60), userId, at ?? new Date(), pass ?? null, via, x.orderId ?? null, x.type ?? null, x.group ?? null]);
   if (!code) { await log('not_found'); return { result: 'not_found' }; }
   // The same pass again: the phone never got our answer, let the person in and sent it once more. Count it once.
   if (pass && (await pool.query(`SELECT 1 FROM scans WHERE pass = $1 AND event_id = $2 AND code = $3 AND result = 'ok'`, [pass, eventId, code])).rowCount) return { result: 'ok', inside: await insideCount(eventId) };
@@ -81,20 +85,22 @@ export const checkIn = async (eventId: number, raw: string, device: string, user
       const g = await pool.query(`SELECT COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL)::int AS used, COUNT(*)::int AS total FROM tickets WHERE order_id = $1 AND of_group > 1 AND NOT void`, [u.order_id]);
       group = `${g.rows[0].used} з ${g.rows[0].total}`;
     }
-    await log('ok');
+    await log('ok', { orderId: u.order_id, type: u.type, group });
+    trackOrder('checked_in', u.order_id, { type: u.type, group: group ?? null, via });
     return { result: 'ok', type: u.type, group, inside: await inside() };
   }
-  const k = (await pool.query<{ event_id: number; void: boolean; checked_in_at: Date | null; checked_in_by: string | null }>(
-    'SELECT event_id, void, checked_in_at, checked_in_by FROM tickets WHERE code = $1', [code])).rows[0];
+  const k = (await pool.query<{ event_id: number; void: boolean; checked_in_at: Date | null; checked_in_by: string | null; order_id: string; type: string }>(
+    'SELECT k.event_id, k.void, k.checked_in_at, k.checked_in_by, k.order_id, t.name AS type FROM tickets k JOIN ticket_types t ON t.id = k.ticket_type_id WHERE k.code = $1', [code])).rows[0];
   const result: ScanResult['result'] = !k ? 'not_found' : k.event_id !== eventId ? 'wrong_event' : k.void ? 'void' : 'already';
-  await log(result);
+  await log(result, k ? { orderId: k.order_id, type: k.type } : {});
   return { result, at: k?.checked_in_at?.toISOString(), inside: await inside() };
 };
 
 router.post('/api/scan/checkin', wrap(async (req, res) => {
-  const p = z.object({ eventId: z.number().int(), code: z.string().max(300), device: z.string().max(60).default(''), pass: z.string().max(40).optional() }).safeParse(req.body);
+  const p = z.object({ eventId: z.number().int(), code: z.string().max(300), device: z.string().max(60).default(''), pass: z.string().max(40).optional(),
+    via: z.enum(['camera', 'manual', 'more']).default('camera') }).safeParse(req.body);
   if (!p.success) { res.status(400).json({ error: 'bad request' }); return; }
-  res.json(await checkIn(p.data.eventId, p.data.code, p.data.device, req.staff!.id, undefined, p.data.pass));
+  res.json(await checkIn(p.data.eventId, p.data.code, p.data.device, req.staff!.id, undefined, p.data.pass, p.data.via));
 }));
 
 /** Scans made while offline, sent when the phone is back online. */
@@ -103,7 +109,7 @@ router.post('/api/scan/sync', wrap(async (req, res) => {
     scans: z.array(z.object({ code: z.string().max(300), at: z.string().datetime(), pass: z.string().max(40).optional() })).max(500) }).safeParse(req.body);
   if (!p.success) { res.status(400).json({ error: 'bad request' }); return; }
   const results = [];
-  for (const s of p.data.scans) results.push({ code: s.code, ...(await checkIn(p.data.eventId, s.code, p.data.device + ' (offline)', req.staff!.id, new Date(s.at), s.pass)) });
+  for (const s of p.data.scans) results.push({ code: s.code, ...(await checkIn(p.data.eventId, s.code, p.data.device + ' (offline)', req.staff!.id, new Date(s.at), s.pass, 'offline')) });
   res.json({ results });
 }));
 

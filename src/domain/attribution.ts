@@ -1,11 +1,11 @@
 /** Funnel events and how a visit is credited to a source. Pure functions, tested in attribution.test.ts. */
 export const SITE_EVENTS = ['page_view', 'ticket_select', 'checkout_open'] as const;
-export const SERVER_EVENTS = ['order_created', 'order_paid', 'payment_failed'] as const;
+export const SERVER_EVENTS = ['order_created', 'order_paid', 'payment_failed', 'checked_in'] as const;
 export type SiteEvent = (typeof SITE_EVENTS)[number];
 export type FunnelEvent = SiteEvent | (typeof SERVER_EVENTS)[number];
 
 /** Funnel step each event proves: a visitor who opened checkout also chose a ticket, even without tapping one. */
-export const STAGE: Record<FunnelEvent, number> = { page_view: 1, ticket_select: 2, checkout_open: 3, order_created: 4, payment_failed: 4, order_paid: 5 };
+export const STAGE: Record<FunnelEvent, number> = { page_view: 1, ticket_select: 2, checkout_open: 3, order_created: 4, payment_failed: 4, order_paid: 5, checked_in: 6 };
 
 export type Touch = { link?: string | null; utm_source?: string | null; utm_campaign?: string | null; utm_content?: string | null; ref?: string | null };
 export type KnownLink = { slug: string; channel: string | null; utm_content: string | null };

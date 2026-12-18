@@ -88,7 +88,7 @@
   }
 
   // ── Аналітика ──
-  var EV = { page_view: 'Зайшов на сторінку', ticket_select: 'Вибрав квиток', checkout_open: 'Відкрив оформлення', order_created: 'Перейшов до оплати', order_paid: 'Оплатив', payment_failed: 'Не оплатив' };
+  var EV = { page_view: 'Зайшов на сторінку', ticket_select: 'Вибрав квиток', checkout_open: 'Відкрив оформлення', order_created: 'Перейшов до оплати', order_paid: 'Оплатив', payment_failed: 'Не оплатив', checked_in: 'Пройшов на вхід' };
   var SRC = { instagram: 'Instagram', tiktok: 'TikTok', telegram: 'Telegram', facebook: 'Facebook', google: 'Google', other: 'Інші посилання', referral: 'Інші сайти', direct: 'Напряму' };
   var REASON = { declined: 'банк відхилив', expired: 'рахунок сплив', not_paid: 'бронь сплила' };
   var srcLabel = function (s) { return SRC[s] || s || '—'; };
@@ -102,12 +102,12 @@
   };
   function funRow(r, label) {
     return '<td class="n">' + r.visitors + '</td><td class="n">' + r.selected + '</td><td class="n">' + r.checkout + '</td><td class="n">' + r.payment +
-      '</td><td class="n"><b>' + r.paid + '</b></td><td class="n">' + pct(r.paid, r.visitors) + '</td><td class="n">' + uah(r.revenue) + '</td>';
+      '</td><td class="n"><b>' + r.paid + '</b></td><td class="n">' + (r.came || 0) + '</td><td class="n">' + pct(r.paid, r.visitors) + '</td><td class="n">' + uah(r.revenue) + '</td>';
   }
   var lastFunnel = null;
   function drawFunnel() {
     var f = lastFunnel; if (!f) return;
-    var t = f.total, steps = [['Зайшли на сторінку', t.visitors], ['Вибрали квиток', t.selected], ['Відкрили оформлення', t.checkout], ['Перейшли до оплати', t.payment], ['Оплатили', t.paid]];
+    var t = f.total, steps = [['Зайшли на сторінку', t.visitors], ['Вибрали квиток', t.selected], ['Відкрили оформлення', t.checkout], ['Перейшли до оплати', t.payment], ['Оплатили', t.paid], ['Прийшли на вечірку', t.came || 0]];
     $('#funnel').innerHTML = steps.map(function (s, i) {
       var prev = i ? steps[i - 1][1] : null;
       return '<div class="panel step"><span class="muted small">' + s[0] + '</span><b>' + s[1] + '</b><i style="width:' + (t.visitors ? Math.max(2, s[1] / t.visitors * 100) : 0) + '%"></i>' +
@@ -115,13 +115,13 @@
     }).join('') + '<div class="panel step"><span class="muted small">Виручка</span><b>' + uah(t.revenue) + '</b><span class="small muted">' + (t.paid ? 'чек ' + uah(Math.round(t.revenue / t.paid)) : '&nbsp;') + '</span></div>';
     $('#anch').innerHTML = f.channels.map(function (r) {
       return '<tr class="pick' + (anChannel === r.source ? ' on' : '') + '" data-src="' + esc(r.source) + '"><td><span class="badge ch-' + esc(r.source) + '">' + esc(srcLabel(r.source)) + '</span></td>' + funRow(r) + '</tr>';
-    }).join('') || '<tr><td colspan="8" class="muted">Даних за цей період ще немає</td></tr>';
+    }).join('') || '<tr><td colspan="9" class="muted">Даних за цей період ще немає</td></tr>';
     var cr = f.creatives.filter(function (r) { return !anChannel || r.source === anChannel; });
     $('#ancrh').textContent = anChannel ? 'Креативи: ' + srcLabel(anChannel) : 'Креативи';
     $('#ancr').innerHTML = cr.map(function (r) {
       return '<tr><td><span class="badge ch-' + esc(r.source) + '">' + esc(srcLabel(r.source)) + '</span> ' + esc(creativeName(r.source, r.content)) +
         (r.content && creativeName(r.source, r.content) !== r.content ? '<div class="mono small muted">' + esc(r.content) + '</div>' : '') + '</td>' + funRow(r) + '</tr>';
-    }).join('') || '<tr><td colspan="8" class="muted">Даних за цей період ще немає</td></tr>';
+    }).join('') || '<tr><td colspan="9" class="muted">Даних за цей період ще немає</td></tr>';
   }
   function loadFunnel() {
     var q = period ? '?days=' + period : '';
@@ -138,6 +138,8 @@
         if (p.order) d.push('№ ' + p.order + (p.total ? ', ' + uah(p.total) : ''));
         if (p.reason) d.push(REASON[p.reason] || p.reason);
         if (e.name === 'page_view' && p.wave) d.push('у продажу ' + p.wave);
+        if (p.group) d.push(p.group);
+        if (p.via) d.push(VIA[p.via] || p.via);
         var when = new Date(e.created_at);
         return '<tr><td class="mono small">' + when.toLocaleTimeString('uk-UA') + '<div class="muted">' + when.toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' }) + '</div></td>' +
           '<td><span class="ev ev-' + esc(e.name) + '">' + esc(EV[e.name] || e.name) + '</span></td>' +
@@ -147,13 +149,42 @@
       }).join('') || '<tr><td colspan="6" class="muted">Подій ще немає. Відкрий сторінку події, і перша з\'явиться тут.</td></tr>';
     });
   }
+  // ── Журнал входу ──
+  var VIA = { camera: 'камерою', manual: 'код вручну', more: '«пустити ще одного»', offline: 'без інтернету', earlier: 'до появи журналу' };
+  var DRES = { ok: ['Пройшов', 'ok'], already: ['Вже проходив', 'err'], not_found: ['Не знайдено', 'err'], void: ['Недійсний', 'err'], wrong_event: ['Інша подія', 'err'] };
+  var doorFilter = '';
+  function loadDoorLog() {
+    return api('/api/admin/events/' + evId + '/doorlog' + (doorFilter ? '?filter=' + doorFilter : '')).then(function (j) {
+      var s = j.summary, t = function (d) { return d ? new Date(d).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) : '—'; };
+      $('#dsum').innerHTML = [['Всередині', s.inside + ' з ' + s.tickets], ['Проходів', s.passed + (s.passed_wfp ? ' (WayForPay ' + s.passed_wfp + ')' : '')], ['Відмов', s.refused],
+        ['Без інтернету', s.offline], ['Вручну', s.manual], ['Перший / останній', t(s.first_at) + ' / ' + t(s.last_at)]]
+        .map(function (k) { return '<div class="panel kpi"><span class="muted small">' + k[0] + '</span><b style="font-size:20px">' + esc(k[1]) + '</b></div>'; }).join('');
+      $('#dlog').innerHTML = j.rows.map(function (r) {
+        var res = DRES[r.result] || [r.result, 'err'], when = new Date(r.at);
+        var who = r.name ? esc(r.name) + '<div class="small muted">' + esc(r.email || '') + (r.order_code ? ' · № ' + esc(r.order_code) : '') + '</div>'
+          : r.wfp ? '<span class="mono small">' + esc(r.code) + '</span><div class="small muted">квиток WayForPay</div>' : '<span class="mono small muted" title="' + esc(r.code) + '">' + esc(String(r.code).slice(0, 40)) + '</span>';
+        var src = r.source ? '<span class="badge ch-' + esc(r.source) + '">' + esc(srcLabel(r.source)) + '</span>' + (r.content || r.link_name ? '<div class="small muted">' + esc(r.link_name || creativeName(r.source, r.content)) + '</div>' : '') : '<span class="muted small">—</span>';
+        return '<tr><td class="mono small">' + when.toLocaleTimeString('uk-UA') + '<div class="muted">' + when.toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' }) + '</div></td>' +
+          '<td><span class="' + res[1] + '">' + res[0] + '</span></td><td>' + who + '</td>' +
+          '<td class="small">' + esc(r.type || '—') + (r.grp ? '<div class="muted">' + esc(r.grp) + '</div>' : '') + '</td>' +
+          '<td class="small">' + esc(VIA[r.via] || (r.via ? r.via : 'камерою')) + '</td>' +
+          '<td class="small">' + esc(r.staff || '—') + '<div class="muted mono">' + esc(r.device || '') + '</div></td><td>' + src + '</td></tr>';
+      }).join('') || '<tr><td colspan="7" class="muted">Сканувань ще немає.</td></tr>';
+    });
+  }
+  $('#dfilter').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-f]'); if (!b) return; doorFilter = b.dataset.f;
+    $('#dfilter').querySelectorAll('button').forEach(function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+    loadDoorLog();
+  });
+
   function loadAnalytics() {
     clearInterval(anTimer);
     api('/api/admin/links').then(function (j) {
       linkNames = {};
       j.links.forEach(function (l) { linkNames[(l.channel || 'other') + '|' + (l.channel ? (l.utm_content || l.slug) : l.slug)] = l.name; linkNames['|' + l.slug] = l.name; });
-    }).catch(function () { /* names are a nicety */ }).then(function () { loadFunnel(); loadLog(); });
-    anTimer = setInterval(function () { if (tab !== 'analytics' || document.hidden) return; loadLog(); loadFunnel(); }, 10000);
+    }).catch(function () { /* names are a nicety */ }).then(function () { loadFunnel(); loadLog(); loadDoorLog(); });
+    anTimer = setInterval(function () { if (tab !== 'analytics' || document.hidden) return; loadLog(); loadFunnel(); loadDoorLog(); }, 10000);
   }
   $('#anper').addEventListener('click', function (e) {
     var b = e.target.closest('[data-d]'); if (!b) return;
