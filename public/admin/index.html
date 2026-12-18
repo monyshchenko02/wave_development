@@ -23,7 +23,7 @@
     <b class="disp glow" style="font-size:22px">wave</b>
     <select id="evsel" aria-label="Подія"></select>
     <nav id="tabs">
-      <button data-t="stats" class="on">Продажі</button><button data-t="analytics">Аналітика</button><button data-t="orders">Замовлення</button><button data-t="links">Посилання</button><button data-t="promos">Промокоди</button><button data-t="mail">Розсилка</button><button data-t="event">Подія</button><button data-t="team">Команда</button>
+      <button data-t="stats" class="on">Продажі</button><button data-t="analytics">Аналітика</button><button data-t="orders">Замовлення</button><button data-t="links">Посилання</button><button data-t="promos">Промокоди</button><button data-t="mail">Розсилка</button><button data-t="event">Подія</button><button data-t="door">Вхід</button><button data-t="team">Команда</button>
     </nav>
     <span class="muted small" id="me"></span><button class="btn ghost small" id="logout">Вийти</button>
   </header>
@@ -144,6 +144,17 @@
         <p id="tmsg" class="small"></p>
         <button class="btn" id="savetypes" type="button">Зберегти квитки</button>
       </div>
+    </section>
+
+    <section id="t-door" hidden>
+      <div class="panel"><h3>Квитки з WayForPay</h3>
+        <p class="muted small">Щоб сканер пускав і їх: у кабінеті WayForPay відкрий статистику події → «Експорт замовлень CSV», скопіюй увесь текст файлу і встав сюди. Якщо копіюєш таблицю зі сторінки, візьми всі її сторінки: там по 20 квитків. Повторно вставляти можна: проходи не зіб'ються.</p>
+        <textarea id="xlist" aria-label="Список квитків WayForPay" style="min-height:140px;width:100%" spellcheck="false" placeholder="WFPT12345678-0001 Хвиля 2&#10;WFPT12345678-0002 Квиток на трьох"></textarea>
+        <p><button type="button" class="btn small" id="xadd">Додати в сканер</button></p>
+        <p id="xmsg" class="small" role="status"></p></div>
+      <p id="xsum" class="small muted"></p>
+      <div class="scroll"><table><thead><tr><th>Квиток</th><th>Тип</th><th class="n">Пройшло</th><th></th></tr></thead><tbody id="xrows"></tbody></table></div>
+      <p class="muted small">Сканер на вході: <a href="/scan">/scan</a></p>
     </section>
 
     <section id="t-team" hidden>

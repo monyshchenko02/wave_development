@@ -11,6 +11,7 @@ import { funnel, latestEvents } from '../services/analytics';
 import { SERVER_EVENTS, SITE_EVENTS } from '../domain/attribution';
 import { broadcastRecipients, htmlToText, invalidAddresses } from '../domain/broadcast';
 import { sendMail } from '../lib/mail';
+import { parseExternalList } from '../domain/external';
 
 const router = Router();
 const wrap = (fn: (req: StaffRequest, res: Response) => Promise<unknown>) => (req: StaffRequest, res: Response, next: NextFunction) => { fn(req, res).catch(next); };
@@ -320,7 +321,7 @@ const statsQuery = async (eventId: number) => {
   const browsers = (await pool.query(`SELECT browser, COUNT(*)::int AS orders, COUNT(*) FILTER (WHERE status = 'paid')::int AS paid FROM orders WHERE event_id = $1 GROUP BY 1 ORDER BY 2 DESC`, [eventId])).rows;
   const totals = (await pool.query(`SELECT COUNT(*) FILTER (WHERE status = 'paid')::int AS paid, COALESCE(SUM(total_uah) FILTER (WHERE status = 'paid'), 0)::int AS revenue,
       (SELECT COUNT(*) FROM tickets k WHERE k.event_id = $1 AND NOT k.void)::int AS entries,
-      (SELECT COUNT(*) FROM tickets k WHERE k.event_id = $1 AND k.checked_in_at IS NOT NULL)::int AS inside
+      (SELECT COUNT(*) FROM tickets k WHERE k.event_id = $1 AND k.checked_in_at IS NOT NULL)::int + (SELECT COALESCE(SUM(used), 0) FROM external_tickets WHERE event_id = $1)::int AS inside
     FROM orders WHERE event_id = $1`, [eventId])).rows[0];
   return { sources, days, clicksByDay, types, heard, browsers, totals };
 };
@@ -392,6 +393,38 @@ admin.post('/api/admin/events/:id/broadcast/send', wrap(async (req, res) => {
   } finally { broadcasting = false; }
   console.log(`[broadcast] done: ${to.length - failed.length} sent, ${failed.length} failed`);
   res.json({ sent: to.length - failed.length, failed });
+}));
+
+// ── Door: tickets sold through WayForPay ─────────────────────────────────────────
+admin.get('/api/admin/events/:id/external', wrap(async (req, res) => {
+  const r = await pool.query('SELECT id, code, type, people, used, void, last_at FROM external_tickets WHERE event_id = $1 ORDER BY id', [Number(req.params.id)]);
+  res.set('Cache-Control', 'no-store').json({ tickets: r.rows });
+}));
+/** Adds pasted tickets. Safe to repeat with a longer list: known tickets keep their passes and stay refunded if marked so. */
+admin.post('/api/admin/events/:id/external', wrap(async (req, res) => {
+  const p = z.object({ text: z.string().min(1).max(190_000) }).safeParse(req.body);
+  if (!p.success) return bad(res, 'Встав список квитків');
+  const eventId = Number(req.params.id);
+  const types = (await pool.query<{ name: string; people: number }>('SELECT name, people FROM ticket_types WHERE event_id = $1', [eventId])).rows;
+  const { tickets, skipped } = parseExternalList(p.data.text, types);
+  if (!tickets.length) return bad(res, 'Номерів квитків WayForPay (WFPT…) у списку не знайдено');
+  let added = 0;
+  await tx(async (c) => {
+    for (const t of tickets) {
+      // A bare number pasted later must not turn a ticket for three into a single one.
+      const r = await c.query<{ is_new: boolean }>(`INSERT INTO external_tickets AS x (event_id, code, type, people) VALUES ($1, $2, $3, $4)
+        ON CONFLICT (event_id, code) DO UPDATE SET type = COALESCE(NULLIF(EXCLUDED.type, ''), x.type), people = GREATEST(x.people, EXCLUDED.people) RETURNING (xmax = 0) AS is_new`,
+        [eventId, t.code, t.type, t.people]);
+      if (r.rows[0].is_new) added++;
+    }
+  });
+  res.json({ found: tickets.length, people: tickets.reduce((n, t) => n + t.people, 0), added, skipped });
+}));
+admin.post('/api/admin/external/:id/void', wrap(async (req, res) => {
+  const p = z.object({ void: z.boolean() }).safeParse(req.body);
+  if (!p.success) return bad(res, 'bad request');
+  await pool.query('UPDATE external_tickets SET void = $2 WHERE id = $1', [Number(req.params.id), p.data.void]);
+  res.json({ ok: true });
 }));
 
 // ── Staff (owner only) ─────────────────────────────────────────────────────────

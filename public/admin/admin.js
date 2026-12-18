@@ -47,7 +47,7 @@
   function show(t) {
     tab = t;
     document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.t === t); });
-    ['stats', 'analytics', 'orders', 'links', 'promos', 'mail', 'event', 'team'].forEach(function (x) { $('#t-' + x).hidden = x !== t; });
+    ['stats', 'analytics', 'orders', 'links', 'promos', 'mail', 'event', 'door', 'team'].forEach(function (x) { $('#t-' + x).hidden = x !== t; });
     if (t === 'stats' && evId) loadStats();
     if (t === 'analytics' && evId) loadAnalytics();
     if (t === 'orders') loadOrders();
@@ -55,6 +55,7 @@
     if (t === 'promos') loadPromos();
     if (t === 'mail') drawMailPreview();
     if (t === 'event' && evId) loadEvent();
+    if (t === 'door' && evId) loadDoor();
     if (t === 'team') loadUsers();
   }
 
@@ -466,6 +467,26 @@
     var body = types.map(function (t) { return { id: t.id, kind: t.kind, name: t.name, info: t.info || '', sort: t.sort, total: t.total, people: t.people, priceMode: t.price_mode, price: t.price_uah, plan: t.price_plan, multiplier: t.multiplier || 2, plus: t.plus_uah == null ? 1 : t.plus_uah, salesFrom: t.sales_from || null, salesUntil: t.sales_until || null, hidden: !!t.hidden }; });
     api('/api/admin/events/' + editing + '/types', { method: 'PUT', body: body }).then(function () { msg('#tmsg', 'Збережено', true); loadEvent(); }).catch(function (er) { msg('#tmsg', er.message); });
   };
+
+  // ── Вхід: квитки WayForPay ──
+  function loadDoor() {
+    return api('/api/admin/events/' + evId + '/external').then(function (j) {
+      var ok = j.tickets.filter(function (t) { return !t.void; }), sum = function (k) { return ok.reduce(function (n, t) { return n + t[k]; }, 0); };
+      $('#xsum').textContent = 'У сканері квитків WayForPay: ' + ok.length + ', людей за ними: ' + sum('people') + ', пройшло: ' + sum('used');
+      $('#xrows').innerHTML = j.tickets.map(function (t) {
+        return '<tr><td class="mono">' + esc(t.code) + '</td><td>' + esc(t.type || '—') + '</td><td class="n">' + t.used + ' з ' + t.people + '</td><td>' + (t.void ? '<span class="muted">не дійсний</span> · ' : '') +
+          '<button class="link" data-xid="' + t.id + '" data-void="' + (t.void ? '' : '1') + '">' + (t.void ? 'Повернути в дію' : 'Зробити недійсним') + '</button></td></tr>';
+      }).join('') || '<tr><td colspan="4" class="muted">Квитків WayForPay ще не додано.</td></tr>';
+    });
+  }
+  $('#xadd').onclick = function () {
+    var b = this; b.disabled = true;
+    api('/api/admin/events/' + evId + '/external', { method: 'POST', body: { text: $('#xlist').value } }).then(function (j) {
+      msg('#xmsg', 'Знайдено квитків: ' + j.found + ', людей: ' + j.people + '. Нових: ' + j.added + (j.skipped ? '. Рядків без номера: ' + j.skipped : ''), true);
+      $('#xlist').value = ''; return loadDoor();
+    }).catch(function (er) { msg('#xmsg', er.message); }).then(function () { b.disabled = false; });
+  };
+  $('#xrows').addEventListener('click', function (e) { var b = e.target.closest('[data-xid]'); if (b) api('/api/admin/external/' + b.dataset.xid + '/void', { method: 'POST', body: { void: !!b.dataset.void } }).then(loadDoor).catch(function (er) { msg('#xmsg', er.message); }); });
 
   // ── Команда ──
   function loadUsers() {

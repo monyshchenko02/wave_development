@@ -26,8 +26,9 @@
   <h1 class="count"><span id="inside">0</span><small> з <span id="total">0</span> всередині</small></h1>
   <div class="cam"><video id="video" playsinline muted></video><canvas id="canvas" hidden></canvas><div class="frame"></div>
     <div class="res wait" id="res" role="status" aria-live="assertive">Наведи камеру на QR</div></div>
+  <p class="row"><button class="btn" id="more" type="button" hidden></button></p>
   <p class="row"><button class="btn" id="startcam" type="button">Увімкнути камеру</button><button class="btn ghost" id="torch" type="button" hidden>Ліхтарик</button></p>
-  <form id="manual" class="row"><input id="code" placeholder="Код з квитка, 14 символів" autocapitalize="characters" autocomplete="off"><button class="btn ghost">Перевірити</button></form>
+  <form id="manual" class="row"><input id="code" placeholder="Код або номер з квитка" autocapitalize="characters" autocomplete="off"><button class="btn ghost">Перевірити</button></form>
   <p class="muted small">Без інтернету сканер перевіряє за списком квитків на телефоні й відправляє проходи, коли зв'язок повернеться. Список оновлено: <span id="synced">—</span>. Чекають відправки: <span id="queue">0</span>.</p>
 </main>
 <script src="/vendor/jsQR.js"></script>
