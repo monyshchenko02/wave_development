@@ -177,7 +177,26 @@
     });
   }
   // Chart: bars = people per minute, line = everyone inside so far. Plain SVG, hover shows the minute.
-  function drawDoorChart(tl, s) {
+  // Chart step: 1, 5, 10, 15, 30 or 60 minutes per bar; the server sends minutes, they are grouped here.
+  var doorStep = 1, doorData = null;
+  try { doorStep = Number(localStorage.getItem('wv_door_step')) || 1; } catch (e) { /* ignore */ }
+  var STEP_LEG = { 1: 'людей за хвилину', 5: 'людей за 5 хвилин', 10: 'людей за 10 хвилин', 15: 'людей за 15 хвилин', 30: 'людей за пів години', 60: 'людей за годину' };
+  // 1 людина, 2–4 людини, 5+ людей (21 людина, 33 людини, 111 людей).
+  var people = function (n) { var t = n % 10, h = n % 100; return t === 1 && h !== 11 ? 'людина' : t >= 2 && t <= 4 && (h < 12 || h > 14) ? 'людини' : 'людей'; };
+  function bucket(tl, step) {
+    if (step <= 1) return tl.map(function (d) { return { t: d.t, end: null, n: d.n, total: d.total }; });
+    var out = [];
+    for (var i = 0; i < tl.length; i += step) {
+      var part = tl.slice(i, i + step), n = part.reduce(function (a, d) { return a + d.n; }, 0);
+      out.push({ t: part[0].t, end: new Date(new Date(part[0].t).getTime() + step * 60000).toISOString(), n: n, total: part[part.length - 1].total });
+    }
+    return out;
+  }
+  function drawDoorChart(mins, s) {
+    doorData = { mins: mins, s: s };
+    $('#dstep').querySelectorAll('button').forEach(function (x) { var on = Number(x.dataset.s) === doorStep; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+    $('#dlegn').textContent = STEP_LEG[doorStep] || STEP_LEG[1];
+    var tl = bucket(mins, doorStep);
     var box = $('#dchart'), hm = function (iso) { return new Date(iso).toLocaleTimeString('uk-UA', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit' }); };
     $('#dchartnote').textContent = tl.length ? 'з ' + hm(tl[0].t) + (s.before_start ? ' · до початку пройшло ще ' + s.before_start : '') : '';
     if (!tl.length || !tl[tl.length - 1].total) { box.innerHTML = '<p class="muted small">Після початку події ще ніхто не пройшов.</p>'; return; }
@@ -190,13 +209,20 @@
     var g = '';
     nice(maxN).forEach(function (v) { g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v, maxN) + '" y2="' + y(v, maxN) + '" class="grid"/><text x="' + (L - 6) + '" y="' + (y(v, maxN) + 4) + '" class="axl">' + v + '</text>'; });
     nice(maxT).forEach(function (v) { g += '<text x="' + (W - R + 6) + '" y="' + (y(v, maxT) + 4) + '" class="axr">' + v + '</text>'; });
-    var step = tl.length > 180 ? 30 : tl.length > 60 ? 15 : tl.length > 20 ? 5 : 1;
-    tl.forEach(function (d, i) { if (i % step === 0) g += '<text x="' + (x(i) + w / 2) + '" y="' + (H - 8) + '" class="axx">' + hm(d.t) + '</text>'; });
+    // About ten time labels whatever the step; per minute they fall on round minutes.
+    var every = doorStep === 1 ? ([1, 5, 10, 15, 30, 60].find(function (k) { return tl.length / k <= 12; }) || 60)
+      : ([1, 2, 3, 4, 6, 12, 24].find(function (k) { return tl.length / k <= 12; }) || Math.ceil(tl.length / 12));
+    tl.forEach(function (d, i) { if (i % every === 0) g += '<text x="' + (x(i) + w / 2) + '" y="' + (H - 8) + '" class="axx">' + hm(d.t) + '</text>'; });
     var bars = tl.map(function (d, i) { return d.n ? '<rect x="' + (x(i) + w * 0.12) + '" y="' + y(d.n, maxN) + '" width="' + Math.max(1, w * 0.76) + '" height="' + (H - B - y(d.n, maxN)) + '" rx="1.5" class="bar"/>' : ''; }).join('');
     var line = tl.map(function (d, i) { return (i ? 'L' : 'M') + (x(i) + w / 2).toFixed(1) + ' ' + y(d.total, maxT).toFixed(1); }).join(' ');
-    var hits = tl.map(function (d, i) { return '<rect x="' + x(i) + '" y="' + T + '" width="' + w + '" height="' + (H - T - B) + '" class="hit"><title>' + hm(d.t) + ': ' + d.n + ' ' + (d.n === 1 ? 'людина' : 'людей') + ', всього ' + d.total + '</title></rect>'; }).join('');
+    var hits = tl.map(function (d, i) { return '<rect x="' + x(i) + '" y="' + T + '" width="' + w + '" height="' + (H - T - B) + '" class="hit"><title>' + hm(d.t) + (d.end ? '–' + hm(d.end) : '') + ': ' + d.n + ' ' + people(d.n) + ', всього ' + d.total + '</title></rect>'; }).join('');
     box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Проходи похвилинно: всього ' + maxT + ', найбільше за хвилину ' + maxN + '">' + g + bars + '<path d="' + line + '" class="cum"/>' + hits + '</svg>';
   }
+  $('#dstep').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-s]'); if (!b) return; doorStep = Number(b.dataset.s);
+    try { localStorage.setItem('wv_door_step', String(doorStep)); } catch (er) { /* ignore */ }
+    if (doorData) drawDoorChart(doorData.mins, doorData.s);
+  });
   $('#dexsave').onclick = function () {
     var b = this; b.disabled = true;
     api('/api/admin/events/' + evId + '/excludes', { method: 'PUT', body: { text: $('#dextext').value } })
