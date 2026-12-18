@@ -88,7 +88,7 @@ router.get('/api/events/:slug', wrap(async (req, res) => {
   const item = (i: NonNullable<typeof offer.wave>) => ({ id: i.id, name: i.name, info: i.info, people: i.people, price: i.price, low: i.low, promo: promoAllowed(i.kind), max: Math.min(e.order_limit ?? 10, 10) }); // never the exact number left
   res.set('Cache-Control', 'no-store').json({
     event: { slug: e.slug, brand: e.brand, title: e.title, startsAt: e.starts_at, when: fmtDate(e.starts_at), venue: e.venue, address: e.address,
-      mapUrl: e.map_url, mapImage: e.map_image, mapPoint: e.map_lat !== null && e.map_lon !== null ? [e.map_lat, e.map_lon] : null, description: e.description, notes: e.notes, poster: e.poster_url, onSale: e.status === 'published' },
+      mapUrl: e.map_url, mapImage: e.map_image, mapPoint: e.map_lat !== null && e.map_lon !== null ? [e.map_lat, e.map_lon] : null, description: e.description, notes: e.notes, poster: e.poster_url, onSale: e.status === 'published', closedNote: e.closed_note || null },
     offer: { wave: offer.wave ? item(offer.wave) : null, extras: offer.extras.map(item), ladder: offer.ladder },
     seller: { contact: config.CONTACT_TELEGRAM, email: config.CONTACT_EMAIL },
   });
