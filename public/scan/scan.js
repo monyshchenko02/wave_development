@@ -15,7 +15,7 @@
   function save() { try { localStorage.setItem('wv_scan_' + eventId, JSON.stringify({ cache: cache, queue: queue, at: $('#synced').textContent })); } catch (e) { /* full */ } }
   function restore() { try { var s = JSON.parse(localStorage.getItem('wv_scan_' + eventId) || 'null'); if (s) { cache = s.cache || {}; queue = s.queue || []; $('#synced').textContent = s.at || '—'; } else { cache = {}; queue = []; } } catch (e) { cache = {}; queue = []; } }
   function counts() {
-    var vals = Object.keys(cache).map(function (k) { return cache[k]; });
+    var vals = Object.keys(cache).map(function (k) { return cache[k]; }).filter(function (t) { return !t.link; });
     // A WayForPay ticket may hold several people; a site ticket is always one.
     $('#total').textContent = vals.reduce(function (n, t) { return n + (t.void ? 0 : (t.people || 1)); }, 0);
     $('#inside').textContent = vals.reduce(function (n, t) { return n + (t.people ? t.used : (t.in ? 1 : 0)); }, 0);
@@ -50,6 +50,9 @@
     return flush().then(function () { return api('/api/scan/events/' + eventId + '/tickets', null, 15000); }).then(function (j) {
       var next = {};
       j.tickets.forEach(function (t) { next[t.code] = { type: t.type, of: t.of_group, order: t.order_code, void: t.void, in: !!t.checked_in_at, at: t.checked_in_at }; });
+      // Ticket page links: one entry per order, works like a group ticket offline.
+      j.tickets.forEach(function (t) { if (!t.order_token) return; var k = 'T:' + t.order_token, g = next[k] || (next[k] = { type: t.type, people: 0, used: 0, void: false, link: true });
+        if (!t.void) { g.people++; if (t.checked_in_at) g.used++; } });
       (j.external || []).forEach(function (t) { next[t.code] = { type: (t.type ? t.type + ' · ' : '') + 'WayForPay', people: t.people, used: t.used, void: t.void, at: t.last_at }; });
       queue.forEach(function (q) { var t = next[q.code]; if (t) { if (t.people) t.used = Math.min(t.people, t.used + 1); else t.in = true; } });
       cache = next; $('#synced').textContent = new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }); save(); counts(); online(true);
@@ -74,6 +77,8 @@
   function parse(raw) {
     // WayForPay: the QR holds WFPT00000000-0000, the ticket prints it without WFPT.
     var w = String(raw).trim().match(/^(?:WFPT)?(\d{8}-\d{4})$/i); if (w) return 'WFPT' + w[1];
+    // Ticket page link (/t/<token>, as in the email): stands for the whole order, one person per scan.
+    var t = String(raw).trim().match(/\/t\/([A-Za-z0-9_-]{16,40})\/?(?:[?#].*)?$/); if (t) return 'T:' + t[1];
     var m = String(raw).trim().toUpperCase().match(/([A-Z2-9]{14})\/?$/); return m ? m[1] : null;
   }
   // One QR for several people: each tap lets in one more, so friends who came together need no second scan.
@@ -83,7 +88,8 @@
   var scanNo = 0;
   function check(raw, again) {
     var code = parse(raw);
-    if (!code) { scanNo++; more('', 0); result('bad', 'Це не квиток Wave'); return; }
+    // Say what the QR holds, so the door can tell a wrong code from a different kind of QR.
+    if (!code) { scanNo++; more('', 0); result('bad', 'Це не квиток Wave: ' + String(raw).trim().slice(0, 60)); return; }
     // While the same QR stays in the frame it is one scan: otherwise "ok" turns into "already" and a ticket for three loses passes.
     if (!again && code === last.code && Date.now() - last.at < 2500) { last.at = Date.now(); return; }
     last = { code: code, at: Date.now() };

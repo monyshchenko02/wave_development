@@ -14,6 +14,14 @@ const wrap = (fn: (req: StaffRequest, res: Response) => Promise<unknown>) => (re
 
 const CODE = /^[A-Z2-9]{14}$/;
 /** QR holds https://<site>/c/<CODE>; staff can also type the code. */
+/**
+ * A QR with the ticket page link (https://<site>/t/<token>, as in the email) instead of a ticket code:
+ * the token stands for the whole order. Also "T:<token>" as the scanner sends it.
+ */
+export const parseOrderToken = (raw: string): string | null => {
+  const m = raw.trim().match(/(?:^T:|\/t\/)([A-Za-z0-9_-]{16,40})\/?(?:[?#].*)?$/);
+  return m ? m[1] : null;
+};
 export const parseCode = (raw: string): string | null => {
   const m = raw.trim().toUpperCase().match(/([A-Z2-9]{14})\/?$/);
   return m && CODE.test(m[1]) ? m[1] : null;
@@ -26,7 +34,7 @@ router.get('/api/scan/events', wrap(async (_req, res) => {
 
 router.get('/api/scan/events/:id/tickets', wrap(async (req, res) => {
   const id = Number(req.params.id);
-  const r = await pool.query(`SELECT k.code, t.name AS type, k.seq, k.of_group, k.void, k.checked_in_at, o.code AS order_code
+  const r = await pool.query(`SELECT k.code, t.name AS type, k.seq, k.of_group, k.void, k.checked_in_at, o.code AS order_code, o.token AS order_token
     FROM tickets k JOIN ticket_types t ON t.id = k.ticket_type_id JOIN orders o ON o.id = k.order_id WHERE k.event_id = $1`, [id]);
   const x = await pool.query('SELECT code, type, people, used, void, last_at FROM external_tickets WHERE event_id = $1', [id]);
   const c = await pool.query(`SELECT COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL)::int + (SELECT COALESCE(SUM(used), 0) FROM external_tickets WHERE event_id = $1)::int AS inside,
@@ -60,15 +68,46 @@ const checkInExternal = async (eventId: number, code: string, device: string, at
   return { result, at: k?.last_at?.toISOString(), group: k && group(k), inside: await insideCount(eventId) };
 };
 
+/**
+ * Ticket page link in the QR: let in the next person of that order (one ticket per scan, in order),
+ * so "1 з 3", "2 з 3" works like separate QR codes. Atomic: two phones can't use the same ticket.
+ */
+const checkInOrder = async (eventId: number, token: string, device: string, at: Date, log: (r: ScanResult['result']) => Promise<unknown>): Promise<ScanResult> => {
+  const u = (await pool.query<{ order_id: string; type: string }>(
+    `UPDATE tickets k SET checked_in_at = $3, checked_in_by = $4 FROM ticket_types t
+      WHERE k.id = (SELECT x.id FROM tickets x JOIN orders o ON o.id = x.order_id
+                     WHERE o.token = $1 AND x.event_id = $2 AND NOT x.void AND x.checked_in_at IS NULL
+                     ORDER BY x.seq LIMIT 1 FOR UPDATE OF x SKIP LOCKED)
+        AND t.id = k.ticket_type_id
+      RETURNING k.order_id, t.name AS type`, [token, eventId, at, device.slice(0, 60)])).rows[0];
+  const count = async (orderId: string) => (await pool.query<{ used: number; total: number; last: Date | null }>(
+    `SELECT COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL)::int AS used, COUNT(*)::int AS total, MAX(checked_in_at) AS last
+       FROM tickets WHERE order_id = $1 AND NOT void`, [orderId])).rows[0];
+  if (u) {
+    const c = await count(u.order_id);
+    await log('ok');
+    return { result: 'ok', type: u.type, group: c.total > 1 ? `${c.used} з ${c.total}` : undefined, left: c.total - c.used, inside: await insideCount(eventId) };
+  }
+  const o = (await pool.query<{ id: string; event_id: number; status: string }>('SELECT id, event_id, status FROM orders WHERE token = $1', [token])).rows[0];
+  if (!o || !['paid', 'refunded'].includes(o.status)) { await log('not_found'); return { result: 'not_found', inside: await insideCount(eventId) }; }
+  if (o.event_id !== eventId) { await log('wrong_event'); return { result: 'wrong_event', inside: await insideCount(eventId) }; }
+  const c = await count(o.id);
+  const result: ScanResult['result'] = c.total === 0 ? 'void' : 'already';
+  await log(result);
+  return { result, at: c.last?.toISOString(), group: c.total > 1 ? `${c.used} з ${c.total}` : undefined, inside: await insideCount(eventId) };
+};
+
 export const checkIn = async (eventId: number, raw: string, device: string, userId: number, at?: Date, pass?: string): Promise<ScanResult> => {
   const wfp = parseWfpCode(raw);
-  const code = wfp ?? parseCode(raw);
+  const token = wfp ? null : parseOrderToken(raw);
+  const code = wfp ?? (token ? `T:${token}` : parseCode(raw));
   const log = (result: ScanResult['result']) => pool.query('INSERT INTO scans (event_id, code, result, device, by_user, at, pass) VALUES ($1, $2, $3, $4, $5, $6, $7)',
     [eventId, (code ?? raw).slice(0, 64), result, device.slice(0, 60), userId, at ?? new Date(), pass ?? null]);
   if (!code) { await log('not_found'); return { result: 'not_found' }; }
   // The same pass again: the phone never got our answer, let the person in and sent it once more. Count it once.
   if (pass && (await pool.query(`SELECT 1 FROM scans WHERE pass = $1 AND event_id = $2 AND code = $3 AND result = 'ok'`, [pass, eventId, code])).rowCount) return { result: 'ok', inside: await insideCount(eventId) };
   if (wfp) return checkInExternal(eventId, wfp, device, at ?? new Date(), log);
+  if (token) return checkInOrder(eventId, token, device, at ?? new Date(), log);
   const upd = await pool.query<{ type: string; seq: number; of_group: number; order_id: string }>(
     `UPDATE tickets k SET checked_in_at = $3, checked_in_by = $4 FROM ticket_types t
       WHERE k.code = $1 AND k.event_id = $2 AND NOT k.void AND k.checked_in_at IS NULL AND t.id = k.ticket_type_id
