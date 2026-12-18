@@ -93,3 +93,4 @@ th{color:var(--mute);font-weight:500}td.n,th.n{text-align:right;font-variant-num
 .promo p{margin:0 0 12px}
 .line.disc b{color:var(--ok)}
 @media(prefers-reduced-motion:reduce){.promo summary::after{transition:none}}
+#soldout.closed{border-color:var(--glow);color:var(--ink);font-size:18px;font-weight:600;line-height:1.45;box-shadow:0 0 24px rgba(156,242,255,.18)}

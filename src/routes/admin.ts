@@ -52,6 +52,7 @@ const EventBody = z.object({
   provider: z.enum(['monobank', 'fake']),
   orderLimit: z.number().int().positive().nullable().optional(),
   capacity: z.number().int().positive().nullable().optional(),
+  closedNote: z.string().trim().max(300).default(''),
 });
 const TypeBody = z.object({
   id: z.number().int().optional(),
@@ -92,12 +93,12 @@ admin.get('/api/admin/events/:id', wrap(async (req, res) => {
 const saveEvent = async (id: number | null, b: z.infer<typeof EventBody>) => tx(async (c) => {
   const brandSlug = b.brand.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'brand';
   const brand = await c.query<{ id: number }>(`INSERT INTO brands (slug, name) VALUES ($1, $2) ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name RETURNING id`, [brandSlug, b.brand]);
-  const vals = [b.slug, brand.rows[0].id, b.title, b.startsAt, b.venue, b.address, b.mapUrl ?? null, b.description, b.notes, b.posterUrl ?? null, b.status, b.provider, b.orderLimit ?? null, b.capacity ?? null, b.mapImage ?? null, b.mapLat ?? null, b.mapLon ?? null];
+  const vals = [b.slug, brand.rows[0].id, b.title, b.startsAt, b.venue, b.address, b.mapUrl ?? null, b.description, b.notes, b.posterUrl ?? null, b.status, b.provider, b.orderLimit ?? null, b.capacity ?? null, b.mapImage ?? null, b.mapLat ?? null, b.mapLon ?? null, b.closedNote];
   if (id === null) {
-    return (await c.query<{ id: number }>(`INSERT INTO events (slug, brand_id, title, starts_at, venue, address, map_url, description, notes, poster_url, status, provider, order_limit, capacity, map_image, map_lat, map_lon)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`, vals)).rows[0].id;
+    return (await c.query<{ id: number }>(`INSERT INTO events (slug, brand_id, title, starts_at, venue, address, map_url, description, notes, poster_url, status, provider, order_limit, capacity, map_image, map_lat, map_lon, closed_note)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`, vals)).rows[0].id;
   }
-  await c.query(`UPDATE events SET slug=$1, brand_id=$2, title=$3, starts_at=$4, venue=$5, address=$6, map_url=$7, description=$8, notes=$9, poster_url=$10, status=$11, provider=$12, order_limit=$13, capacity=$14, map_image=$15, map_lat=$16, map_lon=$17 WHERE id=$18`, [...vals, id]);
+  await c.query(`UPDATE events SET slug=$1, brand_id=$2, title=$3, starts_at=$4, venue=$5, address=$6, map_url=$7, description=$8, notes=$9, poster_url=$10, status=$11, provider=$12, order_limit=$13, capacity=$14, map_image=$15, map_lat=$16, map_lon=$17, closed_note=$18 WHERE id=$19`, [...vals, id]);
   return id;
 });
 admin.post('/api/admin/events', wrap(async (req, res) => {

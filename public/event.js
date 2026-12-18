@@ -29,8 +29,10 @@
     // The seller's legal name is in the offer and contacts pages; here only how to reach us.
     var sel = $('#seller'); sel.textContent = data.seller.contact;
     if (data.seller.email) { sel.appendChild(document.createTextNode(' · ')); sel.appendChild(el('a', { href: 'mailto:' + data.seller.email }, data.seller.email)); }
-    var list = items();
-    if (!list.find(function (i) { return i.id === st.typeId; })) { st.typeId = list.length ? list[0].id : null; st.qty = 1; }
+    // Online sales closed: no tickets to choose, no buy button; the page says why (e.g. tickets at the door).
+    var list = e.onSale ? items() : [];
+    if (!e.onSale) st.typeId = null;
+    else if (!list.find(function (i) { return i.id === st.typeId; })) { st.typeId = list.length ? list[0].id : null; st.qty = 1; }
     var tiers = $('#tiers'); tiers.textContent = '';
     list.forEach(function (i) {
       var b = el('button', { type: 'button', role: 'radio', 'aria-checked': String(i.id === st.typeId), class: 'tier' + (i.id === st.typeId ? ' sel' : '') });
@@ -46,9 +48,10 @@
       var row = el('div', { class: 'wrow' }); row.appendChild(el('b', { class: 'mono' }, w.price + ' ₴'));
       var total = (WAVE_TOTALS[slug] || {})[w.name]; if (total) row.appendChild(el('span', { class: 'wqty' }, total + ' квитків'));
       d.appendChild(row); lad.appendChild(d); });
-    lad.hidden = o.ladder.length < 2;
+    lad.hidden = !e.onSale || o.ladder.length < 2;
     $('#soldout').hidden = list.length > 0 || !e.onSale ? list.length > 0 : false;
-    if (!e.onSale) { $('#soldout').hidden = false; $('#soldout').textContent = 'Продаж квитків закрито.'; }
+    $('#soldout').classList.toggle('closed', !e.onSale);
+    if (!e.onSale) { $('#soldout').hidden = false; $('#soldout').textContent = e.closedNote || 'Продаж квитків закрито.'; }
     $('#qtybox').hidden = !current();
     var c = current();
     if (c) {

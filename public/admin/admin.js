@@ -405,7 +405,7 @@
     $('#e-title').value = e.title || ''; $('#e-slug').value = e.slug || ''; $('#e-brand').value = e.brand || 'Next Wave Party';
     $('#e-start').value = e.starts_at ? toLocal(e.starts_at) : ''; $('#e-venue').value = e.venue || ''; $('#e-address').value = e.address || '';
     $('#e-desc').value = e.description || ''; $('#e-notes').value = e.notes || ''; $('#e-poster').value = e.poster_url || ''; $('#e-map').value = e.map_url || ''; $('#e-mapimg').value = e.map_image || ''; $('#e-mappt').value = e.map_lat != null ? e.map_lat + ', ' + e.map_lon : '';
-    $('#e-limit').value = e.order_limit || ''; $('#e-capacity').value = e.capacity || ''; $('#e-status').value = e.status || 'draft'; $('#e-provider').value = e.provider || 'monobank';
+    $('#e-limit').value = e.order_limit || ''; $('#e-capacity').value = e.capacity || ''; $('#e-status').value = e.status || 'draft'; $('#e-closed').value = e.closed_note || ''; $('#e-provider').value = e.provider || 'monobank';
   }
   function newEvent() { editing = null; types = []; fillEvent({}); renderTypes(); $('#emsg').textContent = 'Нова подія: збережи її, потім додай квитки.'; }
   $('#newev').onclick = function () { show('event'); newEvent(); };
@@ -418,7 +418,7 @@
     var body = { title: $('#e-title').value.trim(), slug: $('#e-slug').value.trim(), brand: $('#e-brand').value.trim(), startsAt: new Date($('#e-start').value).toISOString(),
       venue: $('#e-venue').value.trim(), address: $('#e-address').value.trim(), description: $('#e-desc').value, notes: $('#e-notes').value,
       posterUrl: $('#e-poster').value.trim() || null, mapUrl: $('#e-map').value.trim() || null, mapImage: $('#e-mapimg').value.trim() || null, mapLat: mapPt()[0], mapLon: mapPt()[1], orderLimit: num('#e-limit'), capacity: num('#e-capacity'),
-      status: $('#e-status').value, provider: $('#e-provider').value };
+      status: $('#e-status').value, provider: $('#e-provider').value, closedNote: $('#e-closed').value.trim() };
     api(editing ? '/api/admin/events/' + editing : '/api/admin/events', { method: editing ? 'PUT' : 'POST', body: body })
       .then(function (j) { msg('#emsg', 'Збережено', true); return loadEvents(j.id); })
       .catch(function (er) { msg('#emsg', er.message); });
