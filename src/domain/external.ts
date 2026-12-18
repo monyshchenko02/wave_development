@@ -11,7 +11,9 @@ export const parseWfpCode = (raw: string): string | null => {
   return m ? 'WFPT' + m[1] : null;
 };
 
-export interface ExternalTicket { code: string; type: string; people: number }
+export interface ExternalTicket { code: string; type: string; people: number; email: string | null }
+
+const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 
 /**
  * Pasted rows (copied table, CSV or plain numbers), one ticket per line. The type is recognised by the names of this
@@ -29,7 +31,9 @@ export const parseExternalList = (text: string, types: { name: string; people: n
     const low = line.toLowerCase();
     const t = known.find((k) => low.includes(k.name.toLowerCase()));
     const code = 'WFPT' + m[1];
-    byCode.set(code, { code, type: t?.name ?? '', people: t?.people ?? (low.includes('на трьох') ? 3 : 1) });
+    // The buyer's email when the row has it (the WayForPay export does), for the door log.
+    const email = line.match(EMAIL)?.[0].toLowerCase().slice(0, 120) ?? null;
+    byCode.set(code, { code, type: t?.name ?? '', people: t?.people ?? (low.includes('на трьох') ? 3 : 1), email });
   }
   return { tickets: [...byCode.values()], skipped };
 };

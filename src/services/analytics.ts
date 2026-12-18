@@ -48,7 +48,12 @@ export type FunnelRow = { source: string | null; content: string | null; visitor
 export const funnel = async (eventId: number, since: Date | null): Promise<{ total: FunnelRow; channels: FunnelRow[]; creatives: FunnelRow[] }> => {
   const stage = Object.entries(STAGE).map(([n, s]) => `WHEN '${n}' THEN ${s}`).join(' ');
   const r = await pool.query<FunnelRow & { g: number }>(`
-    WITH e AS (SELECT * FROM analytics_events WHERE event_id = $1 AND ($2::timestamptz IS NULL OR created_at >= $2)),
+    -- The team's test passes (admin list of emails, order numbers, ticket codes) don't count as "came".
+    WITH test_orders AS (SELECT o.id FROM orders o JOIN analytics_excludes x ON x.event_id = o.event_id
+                          WHERE x.event_id = $1 AND (x.value = lower(o.email) OR x.value = lower(o.code)
+                                OR EXISTS (SELECT 1 FROM tickets k WHERE k.order_id = o.id AND lower(k.code) = x.value))),
+    e AS (SELECT * FROM analytics_events WHERE event_id = $1 AND ($2::timestamptz IS NULL OR created_at >= $2)
+            AND NOT (name = 'checked_in' AND order_id IN (SELECT id FROM test_orders))),
     v AS (SELECT COALESCE(visitor, 'e' || id) AS vk, MAX(CASE name ${stage} ELSE 0 END) AS st,
                  COALESCE(SUM((props->>'total')::int) FILTER (WHERE name = 'order_paid'), 0) AS rev,
                  (array_agg(source ORDER BY id DESC))[1] AS source, (array_agg(content ORDER BY id DESC))[1] AS content
