@@ -39,7 +39,7 @@ export const trackOrder = (name: Exclude<FunnelEvent, SiteEvent>, orderId: strin
   ).catch((err) => console.error('analytics: track failed', name, (err as Error).message));
 };
 
-export type FunnelRow = { source: string | null; content: string | null; visitors: number; selected: number; checkout: number; payment: number; paid: number; revenue: number };
+export type FunnelRow = { source: string | null; content: string | null; visitors: number; selected: number; checkout: number; payment: number; paid: number; came: number; revenue: number };
 
 /**
  * Funnel for one event since a moment: every visitor counted once, at the furthest step they reached,
@@ -55,10 +55,10 @@ export const funnel = async (eventId: number, since: Date | null): Promise<{ tot
             FROM e GROUP BY 1)
     SELECT source, content, GROUPING(source, content)::int AS g, COUNT(*)::int AS visitors,
            COUNT(*) FILTER (WHERE st >= 2)::int AS selected, COUNT(*) FILTER (WHERE st >= 3)::int AS checkout,
-           COUNT(*) FILTER (WHERE st >= 4)::int AS payment, COUNT(*) FILTER (WHERE st >= 5)::int AS paid, SUM(rev)::int AS revenue
+           COUNT(*) FILTER (WHERE st >= 4)::int AS payment, COUNT(*) FILTER (WHERE st >= 5)::int AS paid, COUNT(*) FILTER (WHERE st >= 6)::int AS came, SUM(rev)::int AS revenue
       FROM v GROUP BY GROUPING SETS ((), (source), (source, content))
      ORDER BY revenue DESC, paid DESC, visitors DESC`, [eventId, since]);
-  const empty: FunnelRow = { source: null, content: null, visitors: 0, selected: 0, checkout: 0, payment: 0, paid: 0, revenue: 0 };
+  const empty: FunnelRow = { source: null, content: null, visitors: 0, selected: 0, checkout: 0, payment: 0, paid: 0, came: 0, revenue: 0 };
   const strip = ({ g: _g, ...row }: FunnelRow & { g: number }) => row;
   return {
     total: strip(r.rows.find((x) => x.g === 3) ?? { ...empty, g: 3 }),
