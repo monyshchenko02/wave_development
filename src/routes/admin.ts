@@ -6,6 +6,7 @@ import { clearSession, hash, login, requireRole, setSession, type StaffRequest }
 import { config } from '../config';
 import { pickSlug, shareUrl } from '../domain/links';
 import { normalizeCode, randomCode } from '../domain/promo';
+import { parseExcludes, perMinute } from '../domain/excludes';
 import { deliver, offerFor, refund } from '../services/orders';
 import { funnel, latestEvents } from '../services/analytics';
 import { SERVER_EVENTS, SITE_EVENTS } from '../domain/attribution';
@@ -213,11 +214,18 @@ admin.get('/api/admin/events/:id/activity', wrap(async (req, res) => {
 admin.get('/api/admin/events/:id/doorlog', wrap(async (req, res) => {
   const eventId = Number(req.params.id);
   const filter = req.query.filter === 'ok' ? 'ok' : req.query.filter === 'bad' ? 'bad' : null;
-  // Scans made before the log kept order and type: found again by the ticket code.
-  const rows = (await pool.query(`SELECT s.id, s.at, s.result, s.via, s.device, s.code, u.email AS staff,
+  const ev = (await pool.query<{ starts_at: Date }>('SELECT starts_at FROM events WHERE id = $1', [eventId])).rows[0];
+  if (!ev) return bad(res, 'Подію не знайдено', 404);
+  // Every scan of the event, with whose ticket it was (scans made before the log kept it: found again by the code),
+  // and whether it is one of the team's test passes (by email, order number or ticket code from the admin list).
+  const all = (await pool.query(`SELECT s.id, s.at, s.result, s.via, s.device, s.code, u.email AS staff,
       COALESCE(s.ticket_type, tt.name, CASE WHEN x.id IS NOT NULL THEN NULLIF(x.type, '') || ' · WayForPay' END) AS type, s.grp,
-      o.code AS order_code, o.name, COALESCE(o.email, x.email) AS email, o.phone,
-      a.source, a.content, l.name AS link_name, (s.code LIKE 'WFPT%') AS wfp
+      o.code AS order_code, o.name, COALESCE(o.email, x.email) AS email,
+      a.source, a.content, l.name AS link_name, (s.code LIKE 'WFPT%') AS wfp,
+      EXISTS (SELECT 1 FROM analytics_excludes e WHERE e.event_id = s.event_id
+               AND e.value IN (lower(s.code), lower(COALESCE(o.email, x.email, '')), lower(COALESCE(o.code, ''))))
+        OR EXISTS (SELECT 1 FROM analytics_excludes e JOIN tickets kk ON lower(kk.code) = e.value
+                    WHERE e.event_id = s.event_id AND kk.order_id = o.id) AS test
     FROM scans s
     LEFT JOIN users u ON u.id = s.by_user
     LEFT JOIN tickets k ON k.code = s.code
@@ -226,22 +234,34 @@ admin.get('/api/admin/events/:id/doorlog', wrap(async (req, res) => {
     LEFT JOIN orders o ON o.id = COALESCE(s.order_id, k.order_id)
     LEFT JOIN links l ON l.slug = o.source_last
     LEFT JOIN LATERAL (SELECT source, content FROM analytics_events e WHERE e.order_id = o.id ORDER BY e.id LIMIT 1) a ON true
-    WHERE s.event_id = $1 AND ($2::text IS NULL OR ($2 = 'ok' AND s.result = 'ok') OR ($2 = 'bad' AND s.result <> 'ok'))
-    ORDER BY s.at DESC, s.id DESC LIMIT 300`, [eventId, filter])).rows;
-  const sum = (await pool.query(`SELECT
-      COUNT(*) FILTER (WHERE result = 'ok')::int AS passed,
-      COUNT(*) FILTER (WHERE result = 'ok' AND code LIKE 'WFPT%')::int AS passed_wfp,
-      COUNT(*) FILTER (WHERE result <> 'ok')::int AS refused,
-      COUNT(*) FILTER (WHERE result = 'already')::int AS already,
-      COUNT(*) FILTER (WHERE result = 'not_found')::int AS not_found,
-      COUNT(*) FILTER (WHERE via = 'offline')::int AS offline,
-      COUNT(*) FILTER (WHERE via = 'manual')::int AS manual,
-      MIN(at) FILTER (WHERE result = 'ok') AS first_at, MAX(at) FILTER (WHERE result = 'ok') AS last_at
-    FROM scans WHERE event_id = $1`, [eventId])).rows[0];
-  const total = (await pool.query(`SELECT
-      (SELECT COUNT(*) FROM tickets WHERE event_id = $1 AND NOT void)::int + (SELECT COALESCE(SUM(people), 0) FROM external_tickets WHERE event_id = $1 AND NOT void)::int AS tickets,
-      (SELECT COUNT(*) FROM tickets WHERE event_id = $1 AND checked_in_at IS NOT NULL)::int + (SELECT COALESCE(SUM(used), 0) FROM external_tickets WHERE event_id = $1)::int AS inside`, [eventId])).rows[0];
-  res.json({ rows, summary: { ...sum, ...total } });
+    WHERE s.event_id = $1 ORDER BY s.at DESC, s.id DESC LIMIT 5000`, [eventId])).rows as Array<Record<string, unknown> & { at: Date; result: string; via: string | null; code: string; test: boolean }>;
+  const real = all.filter((r) => !r.test), ok = real.filter((r) => r.result === 'ok');
+  const tickets = (await pool.query(`SELECT (SELECT COUNT(*) FROM tickets WHERE event_id = $1 AND NOT void)::int
+      + (SELECT COALESCE(SUM(people), 0) FROM external_tickets WHERE event_id = $1 AND NOT void)::int AS n`, [eventId])).rows[0].n as number;
+  const okAt = ok.map((r) => r.at).sort((p, q) => p.getTime() - q.getTime());
+  const summary = {
+    tickets, inside: ok.length, passed: ok.length, passed_wfp: ok.filter((r) => r.code.startsWith('WFPT')).length,
+    refused: real.length - ok.length, offline: real.filter((r) => r.via === 'offline').length, manual: real.filter((r) => r.via === 'manual').length,
+    first_at: okAt.find((t) => t >= ev.starts_at) ?? null, last_at: okAt[okAt.length - 1] ?? null, before_start: okAt.filter((t) => t < ev.starts_at).length,
+    tests: all.filter((r) => r.test).length,
+  };
+  // Chart: from the start of the event, minute by minute, until the last pass (or now while it is still going).
+  const until = new Date(Math.min(Date.now(), Math.max(ev.starts_at.getTime(), (okAt[okAt.length - 1] ?? ev.starts_at).getTime() + 5 * 60000)));
+  const timeline = perMinute(ev.starts_at, okAt.filter((t) => t >= ev.starts_at), until);
+  const rows = real.filter((r) => !filter || (filter === 'ok' ? r.result === 'ok' : r.result !== 'ok')).slice(0, 300);
+  const excludes = (await pool.query<{ value: string }>('SELECT value FROM analytics_excludes WHERE event_id = $1 ORDER BY created_at, value', [eventId])).rows.map((r) => r.value);
+  res.json({ rows, summary, timeline, startsAt: ev.starts_at, excludes });
+}));
+admin.put('/api/admin/events/:id/excludes', wrap(async (req, res) => {
+  const p = z.object({ text: z.string().max(20_000) }).safeParse(req.body);
+  if (!p.success) return bad(res, 'Перевір список');
+  const eventId = Number(req.params.id);
+  const values = parseExcludes(p.data.text).slice(0, 500);
+  await tx(async (c) => {
+    await c.query('DELETE FROM analytics_excludes WHERE event_id = $1', [eventId]);
+    if (values.length) await c.query('INSERT INTO analytics_excludes (event_id, value) SELECT $1, unnest($2::text[])', [eventId, values]);
+  });
+  res.json({ values });
 }));
 
 // ── Promo codes ────────────────────────────────────────────────────────────────

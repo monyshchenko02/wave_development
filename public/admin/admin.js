@@ -155,7 +155,10 @@
   var doorFilter = '';
   function loadDoorLog() {
     return api('/api/admin/events/' + evId + '/doorlog' + (doorFilter ? '?filter=' + doorFilter : '')).then(function (j) {
-      var s = j.summary, t = function (d) { return d ? new Date(d).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) : '—'; };
+      var s = j.summary, t = function (d) { return d ? new Date(d).toLocaleTimeString('uk-UA', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit' }) : '—'; };
+      drawDoorChart(j.timeline, s);
+      if (document.activeElement !== $('#dextext')) $('#dextext').value = j.excludes.join('\n');
+      $('#dexn').textContent = j.excludes.length ? '(' + j.excludes.length + (s.tests ? ', сховано сканувань: ' + s.tests : '') + ')' : '';
       $('#dsum').innerHTML = [['Всередині', s.inside + ' з ' + s.tickets], ['Проходів', s.passed + (s.passed_wfp ? ' (WayForPay ' + s.passed_wfp + ')' : '')], ['Відмов', s.refused],
         ['Без інтернету', s.offline], ['Вручну', s.manual], ['Перший / останній', t(s.first_at) + ' / ' + t(s.last_at)]]
         .map(function (k) { return '<div class="panel kpi"><span class="muted small">' + k[0] + '</span><b style="font-size:20px">' + esc(k[1]) + '</b></div>'; }).join('');
@@ -165,7 +168,7 @@
           : r.wfp ? '<span class="mono small">' + esc(r.code) + '</span><div class="small muted">квиток WayForPay</div>' : '<span class="mono small muted" title="' + esc(r.code) + '">' + esc(String(r.code).slice(0, 40)) + '</span>';
         var mail = r.email ? '<a class="small" href="mailto:' + esc(r.email) + '">' + esc(r.email) + '</a>' : '<span class="muted small">невідома</span>';
         var src = r.source ? '<span class="badge ch-' + esc(r.source) + '">' + esc(srcLabel(r.source)) + '</span>' + (r.content || r.link_name ? '<div class="small muted">' + esc(r.link_name || creativeName(r.source, r.content)) + '</div>' : '') : '<span class="muted small">—</span>';
-        return '<tr><td class="mono small">' + when.toLocaleTimeString('uk-UA') + '<div class="muted">' + when.toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' }) + '</div></td>' +
+        return '<tr><td class="mono small">' + when.toLocaleTimeString('uk-UA', { timeZone: 'Europe/Kyiv' }) + '<div class="muted">' + when.toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit' }) + '</div></td>' +
           '<td><span class="' + res[1] + '">' + res[0] + '</span></td><td>' + mail + '</td><td>' + who + '</td>' +
           '<td class="small">' + esc(r.type || '—') + (r.grp ? '<div class="muted">' + esc(r.grp) + '</div>' : '') + '</td>' +
           '<td class="small">' + esc(VIA[r.via] || (r.via ? r.via : 'камерою')) + '</td>' +
@@ -173,6 +176,33 @@
       }).join('') || '<tr><td colspan="8" class="muted">Сканувань ще немає.</td></tr>';
     });
   }
+  // Chart: bars = people per minute, line = everyone inside so far. Plain SVG, hover shows the minute.
+  function drawDoorChart(tl, s) {
+    var box = $('#dchart'), hm = function (iso) { return new Date(iso).toLocaleTimeString('uk-UA', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit' }); };
+    $('#dchartnote').textContent = tl.length ? 'з ' + hm(tl[0].t) + (s.before_start ? ' · до початку пройшло ще ' + s.before_start : '') : '';
+    if (!tl.length || !tl[tl.length - 1].total) { box.innerHTML = '<p class="muted small">Після початку події ще ніхто не пройшов.</p>'; return; }
+    var W = 960, H = 260, L = 34, R = 40, T = 12, B = 26, w = (W - L - R) / tl.length;
+    var maxN = Math.max(1, Math.max.apply(null, tl.map(function (d) { return d.n; }))), maxT = Math.max(1, tl[tl.length - 1].total);
+    var y = function (v, m) { return T + (H - T - B) * (1 - v / m); }, x = function (i) { return L + i * w; };
+    // Round steps (1, 2, 5, 10, 20, 25, 50…) so the axis reads at a glance.
+    var nice = function (m) { var raw = m / 4, p = Math.pow(10, Math.floor(Math.log10(Math.max(1, raw)))), st = [1, 2, 2.5, 5, 10].map(function (k) { return k * p; }).find(function (k) { return k >= raw && (k >= 1) && (k % 1 === 0); }) || Math.ceil(raw);
+      var a = []; for (var v = 0; v <= m + 1e-9; v += st) a.push(v); return a; };
+    var g = '';
+    nice(maxN).forEach(function (v) { g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v, maxN) + '" y2="' + y(v, maxN) + '" class="grid"/><text x="' + (L - 6) + '" y="' + (y(v, maxN) + 4) + '" class="axl">' + v + '</text>'; });
+    nice(maxT).forEach(function (v) { g += '<text x="' + (W - R + 6) + '" y="' + (y(v, maxT) + 4) + '" class="axr">' + v + '</text>'; });
+    var step = tl.length > 180 ? 30 : tl.length > 60 ? 15 : tl.length > 20 ? 5 : 1;
+    tl.forEach(function (d, i) { if (i % step === 0) g += '<text x="' + (x(i) + w / 2) + '" y="' + (H - 8) + '" class="axx">' + hm(d.t) + '</text>'; });
+    var bars = tl.map(function (d, i) { return d.n ? '<rect x="' + (x(i) + w * 0.12) + '" y="' + y(d.n, maxN) + '" width="' + Math.max(1, w * 0.76) + '" height="' + (H - B - y(d.n, maxN)) + '" rx="1.5" class="bar"/>' : ''; }).join('');
+    var line = tl.map(function (d, i) { return (i ? 'L' : 'M') + (x(i) + w / 2).toFixed(1) + ' ' + y(d.total, maxT).toFixed(1); }).join(' ');
+    var hits = tl.map(function (d, i) { return '<rect x="' + x(i) + '" y="' + T + '" width="' + w + '" height="' + (H - T - B) + '" class="hit"><title>' + hm(d.t) + ': ' + d.n + ' ' + (d.n === 1 ? 'людина' : 'людей') + ', всього ' + d.total + '</title></rect>'; }).join('');
+    box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Проходи похвилинно: всього ' + maxT + ', найбільше за хвилину ' + maxN + '">' + g + bars + '<path d="' + line + '" class="cum"/>' + hits + '</svg>';
+  }
+  $('#dexsave').onclick = function () {
+    var b = this; b.disabled = true;
+    api('/api/admin/events/' + evId + '/excludes', { method: 'PUT', body: { text: $('#dextext').value } })
+      .then(function (j) { msg('#dexmsg', 'Збережено: ' + j.values.length, true); $('#dextext').blur(); return loadDoorLog(); })
+      .catch(function (er) { msg('#dexmsg', er.message); }).then(function () { b.disabled = false; });
+  };
   $('#dfilter').addEventListener('click', function (e) {
     var b = e.target.closest('[data-f]'); if (!b) return; doorFilter = b.dataset.f;
     $('#dfilter').querySelectorAll('button').forEach(function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });

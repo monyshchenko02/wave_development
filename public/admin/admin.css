@@ -53,3 +53,13 @@ td.wrapc{white-space:normal;min-width:120px;max-width:220px}td.acts{min-width:11
 .pval{display:flex;gap:8px}.pval input{flex:1 1 90px;min-width:70px}.pval select{flex:0 0 76px;width:76px;min-width:0}
 #mprev{display:block;width:100%;height:640px;border:1px solid var(--line);border-radius:12px;background:#061316;margin-top:6px}
 #mto .list{max-height:220px;overflow:auto;margin-top:6px}
+.dchart{margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px}
+.dchart figcaption{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin-bottom:6px}
+.dlegend{margin-left:auto;color:var(--mute)}.dlegend i{display:inline-block;width:12px;height:10px;margin:0 4px 0 10px;vertical-align:-1px;border-radius:2px}
+.dlegend .lb{background:var(--glow);opacity:.7}.dlegend .ll{height:0;border-top:2px solid #F1FFFF}
+#dchart{overflow-x:auto}#dchart svg{width:100%;min-width:640px;height:auto;display:block}
+#dchart .grid{stroke:var(--line);stroke-width:1}
+#dchart .axl,#dchart .axr,#dchart .axx{fill:var(--mute);font:11px Inter,sans-serif}#dchart .axl{text-anchor:end}#dchart .axx{text-anchor:middle}
+#dchart .bar{fill:var(--glow);opacity:.7}#dchart .cum{fill:none;stroke:#F1FFFF;stroke-width:2}
+#dchart .hit{fill:transparent}#dchart .hit:hover{fill:rgba(156,242,255,.12)}
+.dex{margin:0 0 12px}.dex summary{cursor:pointer;color:var(--glow);font-weight:600;padding:4px 0}

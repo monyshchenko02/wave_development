@@ -54,6 +54,12 @@
         <div class="scroll"><table class="fun"><thead><tr><th>Креатив</th><th class="n">Зайшли</th><th class="n">Вибрали квиток</th><th class="n">Оформлення</th><th class="n">До оплати</th><th class="n">Оплатили</th><th class="n">Прийшли</th><th class="n">Конверсія</th><th class="n">Виручка</th></tr></thead><tbody id="ancr"></tbody></table></div></div>
       <div class="panel" style="margin-top:16px"><h3>Журнал входу</h3>
         <div class="kpis" id="dsum" style="margin:6px 0 12px"></div>
+        <figure class="dchart"><figcaption><b>Проходи від початку події</b> <span class="muted small" id="dchartnote"></span>
+          <span class="dlegend small"><i class="lb"></i>людей за хвилину <i class="ll"></i>всього всередині</span></figcaption><div id="dchart"></div></figure>
+        <details class="dex" id="dex"><summary>Тестові: не рахувати <span class="muted small" id="dexn"></span></summary>
+          <p class="muted small">Пошти, номери замовлень або коди квитків (WFPT… для WayForPay), по одному в рядку. Їхні проходи не входять у журнал, підсумки, графік і крок «Прийшли».</p>
+          <textarea id="dextext" spellcheck="false" aria-label="Тестові пошти й коди" style="width:100%;min-height:80px"></textarea>
+          <p><button type="button" class="btn small" id="dexsave">Зберегти</button> <span id="dexmsg" class="small"></span></p></details>
         <div class="row"><div class="chips" id="dfilter" role="group" aria-label="Які сканування"><button type="button" data-f="" class="on" aria-pressed="true">Усі</button><button type="button" data-f="ok" aria-pressed="false">Пройшли</button><button type="button" data-f="bad" aria-pressed="false">Відмови</button></div><span class="muted small">Кожне сканування на вході, оновлюється кожні 10 секунд.</span></div>
         <div class="scroll"><table><thead><tr><th>Коли</th><th>Результат</th><th>Пошта</th><th>Хто</th><th>Квиток</th><th>Як</th><th>Сканував</th><th>Звідки прийшов</th></tr></thead><tbody id="dlog"></tbody></table></div></div>
       <div class="panel" style="margin-top:16px"><h3>Події наживо</h3>
