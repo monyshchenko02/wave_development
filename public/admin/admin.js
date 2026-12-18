@@ -161,15 +161,16 @@
         .map(function (k) { return '<div class="panel kpi"><span class="muted small">' + k[0] + '</span><b style="font-size:20px">' + esc(k[1]) + '</b></div>'; }).join('');
       $('#dlog').innerHTML = j.rows.map(function (r) {
         var res = DRES[r.result] || [r.result, 'err'], when = new Date(r.at);
-        var who = r.name ? esc(r.name) + '<div class="small muted">' + esc(r.email || '') + (r.order_code ? ' · № ' + esc(r.order_code) : '') + '</div>'
+        var who = r.name ? esc(r.name) + (r.order_code ? '<div class="small muted">№ ' + esc(r.order_code) + '</div>' : '')
           : r.wfp ? '<span class="mono small">' + esc(r.code) + '</span><div class="small muted">квиток WayForPay</div>' : '<span class="mono small muted" title="' + esc(r.code) + '">' + esc(String(r.code).slice(0, 40)) + '</span>';
+        var mail = r.email ? '<a class="small" href="mailto:' + esc(r.email) + '">' + esc(r.email) + '</a>' : '<span class="muted small">невідома</span>';
         var src = r.source ? '<span class="badge ch-' + esc(r.source) + '">' + esc(srcLabel(r.source)) + '</span>' + (r.content || r.link_name ? '<div class="small muted">' + esc(r.link_name || creativeName(r.source, r.content)) + '</div>' : '') : '<span class="muted small">—</span>';
         return '<tr><td class="mono small">' + when.toLocaleTimeString('uk-UA') + '<div class="muted">' + when.toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' }) + '</div></td>' +
-          '<td><span class="' + res[1] + '">' + res[0] + '</span></td><td>' + who + '</td>' +
+          '<td><span class="' + res[1] + '">' + res[0] + '</span></td><td>' + mail + '</td><td>' + who + '</td>' +
           '<td class="small">' + esc(r.type || '—') + (r.grp ? '<div class="muted">' + esc(r.grp) + '</div>' : '') + '</td>' +
           '<td class="small">' + esc(VIA[r.via] || (r.via ? r.via : 'камерою')) + '</td>' +
           '<td class="small">' + esc(r.staff || '—') + '<div class="muted mono">' + esc(r.device || '') + '</div></td><td>' + src + '</td></tr>';
-      }).join('') || '<tr><td colspan="7" class="muted">Сканувань ще немає.</td></tr>';
+      }).join('') || '<tr><td colspan="8" class="muted">Сканувань ще немає.</td></tr>';
     });
   }
   $('#dfilter').addEventListener('click', function (e) {

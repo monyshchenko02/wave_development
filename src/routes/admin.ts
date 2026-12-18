@@ -216,7 +216,7 @@ admin.get('/api/admin/events/:id/doorlog', wrap(async (req, res) => {
   // Scans made before the log kept order and type: found again by the ticket code.
   const rows = (await pool.query(`SELECT s.id, s.at, s.result, s.via, s.device, s.code, u.email AS staff,
       COALESCE(s.ticket_type, tt.name, CASE WHEN x.id IS NOT NULL THEN NULLIF(x.type, '') || ' · WayForPay' END) AS type, s.grp,
-      o.code AS order_code, o.name, o.email, o.phone,
+      o.code AS order_code, o.name, COALESCE(o.email, x.email) AS email, o.phone,
       a.source, a.content, l.name AS link_name, (s.code LIKE 'WFPT%') AS wfp
     FROM scans s
     LEFT JOIN users u ON u.id = s.by_user
@@ -448,9 +448,10 @@ admin.post('/api/admin/events/:id/external', wrap(async (req, res) => {
   await tx(async (c) => {
     for (const t of tickets) {
       // A bare number pasted later must not turn a ticket for three into a single one.
-      const r = await c.query<{ is_new: boolean }>(`INSERT INTO external_tickets AS x (event_id, code, type, people) VALUES ($1, $2, $3, $4)
-        ON CONFLICT (event_id, code) DO UPDATE SET type = COALESCE(NULLIF(EXCLUDED.type, ''), x.type), people = GREATEST(x.people, EXCLUDED.people) RETURNING (xmax = 0) AS is_new`,
-        [eventId, t.code, t.type, t.people]);
+      const r = await c.query<{ is_new: boolean }>(`INSERT INTO external_tickets AS x (event_id, code, type, people, email) VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (event_id, code) DO UPDATE SET type = COALESCE(NULLIF(EXCLUDED.type, ''), x.type), people = GREATEST(x.people, EXCLUDED.people),
+          email = COALESCE(EXCLUDED.email, x.email) RETURNING (xmax = 0) AS is_new`,
+        [eventId, t.code, t.type, t.people, t.email]);
       if (r.rows[0].is_new) added++;
     }
   });
