@@ -55,7 +55,9 @@
       <div class="panel" style="margin-top:16px"><h3>Журнал входу</h3>
         <div class="kpis" id="dsum" style="margin:6px 0 12px"></div>
         <figure class="dchart"><figcaption><b>Проходи від початку події</b> <span class="muted small" id="dchartnote"></span>
-          <span class="dlegend small"><i class="lb"></i>людей за хвилину <i class="ll"></i>всього всередині</span></figcaption><div id="dchart"></div></figure>
+          <span class="dlegend small"><i class="lb"></i><span id="dlegn">людей за хвилину</span> <i class="ll"></i>всього всередині</span></figcaption>
+          <div class="chips dstep" id="dstep" role="group" aria-label="Крок графіка"><button type="button" data-s="1" class="on" aria-pressed="true">1 хв</button><button type="button" data-s="5" aria-pressed="false">5 хв</button><button type="button" data-s="10" aria-pressed="false">10 хв</button><button type="button" data-s="15" aria-pressed="false">15 хв</button><button type="button" data-s="30" aria-pressed="false">30 хв</button><button type="button" data-s="60" aria-pressed="false">1 год</button></div>
+          <div id="dchart"></div></figure>
         <details class="dex" id="dex"><summary>Тестові: не рахувати <span class="muted small" id="dexn"></span></summary>
           <p class="muted small">Пошти, номери замовлень або коди квитків (WFPT… для WayForPay), по одному в рядку. Їхні проходи не входять у журнал, підсумки, графік і крок «Прийшли».</p>
           <textarea id="dextext" spellcheck="false" aria-label="Тестові пошти й коди" style="width:100%;min-height:80px"></textarea>
